@@ -8,6 +8,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.multipart.MultipartFile;
 import ru.pt.politech2.bff.api.PoliTechApiClient;
 import ru.pt.politech2.bff.api.PoliTechApiClient.UpstreamBinary;
 import ru.pt.politech2.bff.session.BffSessionKeys;
@@ -36,6 +37,44 @@ public class UpstreamProxy {
             String payload = body == null || body.isNull() ? null : objectMapper.writeValueAsString(body);
             PoliTechApiClient.UpstreamResponse upstream = apiClient.authorized(
                     method, tenantCode, token, tokenType, accountId, pathAfterTenant, rawQuery, payload);
+            if (upstream.status() == 401) {
+                session.invalidate();
+            }
+            if (upstream.status() == 204) {
+                return ResponseEntity.noContent().build();
+            }
+            MediaType type = looksLikeJson(upstream.body()) ? MediaType.APPLICATION_JSON : MediaType.TEXT_PLAIN;
+            return ResponseEntity.status(upstream.status() > 0 ? upstream.status() : 502)
+                    .contentType(type)
+                    .body(blankTo(upstream.body(), ""));
+        } catch (ResourceAccessException ex) {
+            return json(HttpStatus.BAD_GATEWAY, "{\"message\":\"BFF cannot reach PoliTechAPI at "
+                    + escapeJson(apiClient.getBaseUrl()) + ": " + escapeJson(ex.getMessage()) + "\"}");
+        } catch (Exception ex) {
+            return json(HttpStatus.BAD_GATEWAY, "{\"message\":\"Proxy error: " + escapeJson(ex.getMessage()) + "\"}");
+        }
+    }
+
+    public ResponseEntity<String> forwardMultipart(
+            HttpSession session,
+            String method,
+            String pathAfterTenant,
+            String rawQuery,
+            String partName,
+            MultipartFile file) {
+        String token = session == null ? null : (String) session.getAttribute(BffSessionKeys.ACCESS_TOKEN);
+        String tenantCode = session == null ? null : (String) session.getAttribute(BffSessionKeys.TENANT_CODE);
+        if (token == null || token.isBlank() || tenantCode == null || tenantCode.isBlank()) {
+            return json(HttpStatus.UNAUTHORIZED, "{\"message\":\"Not authenticated\"}");
+        }
+        if (file == null || file.isEmpty()) {
+            return json(HttpStatus.BAD_REQUEST, "{\"message\":\"file part is required\"}");
+        }
+        String tokenType = (String) session.getAttribute(BffSessionKeys.TOKEN_TYPE);
+        String accountId = (String) session.getAttribute(BffSessionKeys.ACCOUNT_ID);
+        try {
+            PoliTechApiClient.UpstreamResponse upstream = apiClient.authorizedMultipart(
+                    method, tenantCode, token, tokenType, accountId, pathAfterTenant, rawQuery, partName, file);
             if (upstream.status() == 401) {
                 session.invalidate();
             }

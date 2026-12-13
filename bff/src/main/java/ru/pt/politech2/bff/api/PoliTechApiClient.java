@@ -1,11 +1,14 @@
 package ru.pt.politech2.bff.api;
 
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.MultipartBodyBuilder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.util.UriComponentsBuilder;
 import ru.pt.politech2.bff.config.PoliTech2Properties;
 
@@ -75,6 +78,58 @@ public class PoliTechApiClient {
             ready = spec.contentType(MediaType.APPLICATION_JSON).body(jsonBody);
         }
         return exchange(ready);
+    }
+
+    public UpstreamResponse authorizedMultipart(
+            String method,
+            String tenantCode,
+            String accessToken,
+            String tokenType,
+            String accountId,
+            String pathAfterTenant,
+            String rawQuery,
+            String partName,
+            MultipartFile file) {
+        String auth = (tokenType == null || tokenType.isBlank() ? "Bearer" : tokenType) + " " + accessToken;
+        URI uri = UriComponentsBuilder.fromUriString(baseUrl)
+                .path("/api/v1/{tenant}/")
+                .path(pathAfterTenant)
+                .buildAndExpand(tenantCode)
+                .encode()
+                .toUri();
+        if (rawQuery != null && !rawQuery.isBlank()) {
+            uri = URI.create(uri.toASCIIString() + "?" + rawQuery);
+        }
+
+        byte[] bytes;
+        try {
+            bytes = file.getBytes();
+        } catch (Exception ex) {
+            throw new IllegalStateException("Cannot read multipart file", ex);
+        }
+        String filename = file.getOriginalFilename() == null || file.getOriginalFilename().isBlank()
+                ? "upload.bin"
+                : file.getOriginalFilename();
+        ByteArrayResource resource = new ByteArrayResource(bytes) {
+            @Override
+            public String getFilename() {
+                return filename;
+            }
+        };
+        MultipartBodyBuilder builder = new MultipartBodyBuilder();
+        MediaType partType = file.getContentType() == null || file.getContentType().isBlank()
+                ? MediaType.APPLICATION_OCTET_STREAM
+                : MediaType.parseMediaType(file.getContentType());
+        builder.part(partName, resource).filename(filename).contentType(partType);
+
+        RestClient.RequestBodySpec spec = restClient.method(HttpMethod.valueOf(method))
+                .uri(uri)
+                .accept(MediaType.APPLICATION_JSON)
+                .header("Authorization", auth);
+        if (accountId != null && !accountId.isBlank()) {
+            spec = spec.header("X-Account-Id", accountId);
+        }
+        return exchange(spec.body(builder.build()));
     }
 
     public UpstreamBinary authorizedBinary(

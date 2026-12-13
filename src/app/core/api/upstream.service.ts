@@ -22,6 +22,10 @@ export class UpstreamService {
     return this.http.post<T>(this.url(path), body ?? {});
   }
 
+  postFormData<T>(path: string, body: FormData): Observable<T> {
+    return this.http.post<T>(this.url(path), body);
+  }
+
   postText(path: string, body: unknown): Observable<string> {
     return this.http.post(this.url(path), body ?? {}, { responseType: 'text' });
   }
@@ -32,6 +36,10 @@ export class UpstreamService {
 
   delete<T>(path: string, body?: unknown): Observable<T> {
     return this.http.request<T>('DELETE', this.url(path), { body });
+  }
+
+  deleteText(path: string): Observable<string> {
+    return this.http.delete(this.url(path), { responseType: 'text' });
   }
 
   private url(path: string): string {

@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
+import { map } from 'rxjs/operators';
 import {
   CalculatorDocument,
   CalculatorTemplate,
@@ -17,6 +18,7 @@ import {
   PolicyVar,
   ProductSummary,
   ProductVersion,
+  RefFileRenderType,
 } from './catalog.models';
 import { UpstreamService } from './upstream.service';
 
@@ -111,6 +113,10 @@ export class CatalogApiService {
 
   testRequest(id: number, versionNo: number, kind: 'quote' | 'policy'): Observable<string> {
     return this.api.getText(`admin/text/${kind}/${id}/${versionNo}`);
+  }
+
+  deleteTestRequest(id: number, versionNo: number, kind: 'quote' | 'policy'): Observable<void> {
+    return this.api.deleteText(`admin/text/${kind}/${id}/${versionNo}`).pipe(map(() => undefined));
   }
 
   saveTestRequest(id: number, versionNo: number, kind: 'quote' | 'policy', body: unknown): Observable<string> {
@@ -299,5 +305,15 @@ export class CatalogApiService {
 
   deletePartnerCommission(id: number): Observable<void> {
     return this.api.delete<void>(`admin/commissions/configurations/${id}`);
+  }
+
+  listFileRenderTypes(): Observable<RefFileRenderType[]> {
+    return this.api.get<RefFileRenderType[]>('admin/ref-file-render-types');
+  }
+
+  uploadFile(file: File): Observable<{ id: string | number }> {
+    const form = new FormData();
+    form.append('file', file);
+    return this.api.postFormData<{ id: string | number }>('admin/files', form);
   }
 }

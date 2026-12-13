@@ -1,12 +1,13 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnInit, inject, signal, viewChild } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { marked } from 'marked';
+import { forkJoin } from 'rxjs';
+import { switchMap } from 'rxjs/operators';
 
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
-import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -19,6 +20,7 @@ import { bffErrorMessage } from '../../core/bff/bff-error';
 import { CatalogApiService } from '../../core/api/catalog-api.service';
 import {
   InsuranceCompany,
+  LobFile,
   PackageFile,
   PolicyForm,
   PolicyVar,
@@ -27,23 +29,32 @@ import {
   ProductPackage,
   ProductVersion,
   QuoteValidator,
+  RefFileRenderType,
   emptyProduct,
   normalizeProduct,
 } from '../../core/api/catalog.models';
 import { downloadJson, pickJsonFile } from '../../core/api/json-file';
+import { TenantContext } from '../../core/tenant/tenant-context';
+import { RefDataItem, RefDictsService } from '../../core/api/refdicts.service';
 import { ActionButtonComponent } from '../../shared/ui/action-button/action-button.component';
 import { LlmPromptComponent } from '../../shared/ui/llm-prompt/llm-prompt.component';
 import { PageHeaderComponent } from '../../shared/ui/page-header/page-header.component';
 import { FieldsDialogComponent } from '../../shared/ui/fields-dialog/fields-dialog.component';
+import {
+  PackageFileDialogComponent,
+  PackageFileDialogResult,
+} from './package-file-dialog.component';
+import { ProductRuleDialogComponent } from './product-rule-dialog.component';
 import { SchemaTreeComponent } from './schema-tree.component';
 import { SchemaVarDialogComponent } from './schema-var-dialog.component';
+import { buildProductSalesOpenApiYaml } from './openapi-from-schema';
+import { RulesService } from '../../core/api/rules.service';
 
 @Component({
   selector: 'pt-product-version-page',
   imports: [
     FormsModule,
     MatButtonModule,
-    MatCheckboxModule,
     MatDialogModule,
     MatFormFieldModule,
     MatIconModule,
@@ -62,11 +73,15 @@ import { SchemaVarDialogComponent } from './schema-var-dialog.component';
 })
 export class ProductVersionPageComponent implements OnInit {
   private readonly api = inject(CatalogApiService);
+  private readonly rules = inject(RulesService);
+  private readonly dicts = inject(RefDictsService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly snack = inject(MatSnackBar);
   private readonly dialog = inject(MatDialog);
   private readonly sanitizer = inject(DomSanitizer);
+  private readonly tenant = inject(TenantContext);
+  private readonly docPdf = viewChild<ElementRef<HTMLElement>>('docPdf');
 
   protected readonly saving = signal(false);
   protected readonly dirty = signal(false);
@@ -76,10 +91,24 @@ export class ProductVersionPageComponent implements OnInit {
   protected product: ProductVersion = emptyProduct();
   protected companies: InsuranceCompany[] = [];
   protected forms: PolicyForm[] = [];
+  protected paymentTypes: RefDataItem[] = [];
+  protected installmentTypes: RefDataItem[] = [];
+  protected contractCurrencies: RefDataItem[] = [];
+  protected currencies: RefDataItem[] = [];
   protected readonly openPackages = signal<ReadonlySet<string>>(new Set());
   private readonly coverNames = signal<ReadonlyMap<string, string>>(new Map());
+  private lobFiles: LobFile[] = [];
+  private readonly defaultRenderTypes: RefFileRenderType[] = [
+    { code: 'FORM', name: 'Pdf form' },
+    { code: 'STATIC', name: 'Pdf Файл без обработки' },
+    { code: 'IOLIST1', name: 'Список застрахованных 1' },
+    { code: 'IOLIST2', name: 'Список застрахованных 2' },
+  ];
   protected documentationHtml: SafeHtml | null = null;
+  protected documentationMarkdown = '';
   protected documentationLoaded = false;
+  protected downloadingApi = false;
+  protected replacingExample = false;
   protected exampleType: 'quote' | 'policy' = 'quote';
   protected exampleRequest = '';
   protected exampleResponse = '';
@@ -87,6 +116,10 @@ export class ProductVersionPageComponent implements OnInit {
   ngOnInit(): void {
     this.api.insuranceCompanies().subscribe({ next: (items) => { this.companies = items ?? []; }, error: () => { this.companies = []; } });
     this.api.policyForms().subscribe({ next: (items) => { this.forms = items ?? []; }, error: () => { this.forms = []; } });
+    this.loadRef('paymentType', (items) => { this.paymentTypes = items; });
+    this.loadRef('installmentType', (items) => { this.installmentTypes = items; });
+    this.loadRef('contractCurrencyCode', (items) => { this.contractCurrencies = items; });
+    this.loadRef('currencyCode', (items) => { this.currencies = items; });
     const id = Number(this.route.snapshot.paramMap.get('id'));
     const versionNo = Number(this.route.snapshot.paramMap.get('versionNo'));
     this.api.product(id, versionNo).subscribe({
@@ -95,6 +128,13 @@ export class ProductVersionPageComponent implements OnInit {
         this.loadCoverNames(this.product.lob);
       },
       error: (error: unknown) => this.fail(error, 'Продукт не найден'),
+    });
+  }
+
+  private loadRef(code: string, assign: (items: RefDataItem[]) => void): void {
+    this.dicts.listItems(code).subscribe({
+      next: (items) => assign(items ?? []),
+      error: () => assign([]),
     });
   }
 
@@ -355,30 +395,58 @@ export class ProductVersionPageComponent implements OnInit {
   }
 
   protected addFile(pkg: ProductPackage): void {
-    this.dialog.open(FieldsDialogComponent, {
+    if (!this.lobFiles.length) {
+      this.snack.open('В LOB нет типов печатных форм (mpFiles)', 'Закрыть', { duration: 3000 });
+      return;
+    }
+    this.api.listFileRenderTypes().subscribe({
+      next: (renderTypes) => this.openPackageFileDialog(pkg, renderTypes?.length ? renderTypes : this.defaultRenderTypes),
+      error: () => this.snack.open('Не удалось загрузить типы рендера', 'Закрыть', { duration: 3000 }),
+    });
+  }
+
+  private openPackageFileDialog(pkg: ProductPackage, renderTypes: RefFileRenderType[]): void {
+    this.dialog.open(PackageFileDialogComponent, {
       width: '480px',
       data: {
-        title: 'Файл пакета',
-        fields: [
-          { key: 'fileCode', label: 'Тип' },
-          { key: 'fileNr', label: 'Номер', kind: 'number' },
-          { key: 'fileName', label: 'Файл' },
-          { key: 'isStatic', label: 'Статический', kind: 'checkbox' },
-        ],
-        value: { fileNr: 1 },
+        lobFiles: this.lobFiles,
+        renderTypes,
+        existingKeys: (pkg.files ?? []).map((file) => ({
+          fileCode: file.fileCode,
+          fileNr: file.fileNr ?? 1,
+        })),
       },
-    }).afterClosed().subscribe((result) => {
+    }).afterClosed().subscribe((result: PackageFileDialogResult | undefined) => {
       if (!result) {
         return;
       }
-      const file: PackageFile = {
-        fileCode: String(result['fileCode'] ?? ''),
-        fileName: String(result['fileName'] ?? ''),
-        fileNr: Number(result['fileNr'] ?? 1) || 1,
-        isStatic: !!result['isStatic'],
-      };
-      pkg.files = [...pkg.files, file];
-      this.touch();
+      if (!result.file) {
+        pkg.files = [...pkg.files, {
+          fileCode: result.fileCode,
+          fileName: result.fileName,
+          fileNr: result.fileNr,
+          fileRenderType: result.fileRenderType || 'FORM',
+        }];
+        this.touch();
+        this.snack.open('Файл добавлен', 'Закрыть', { duration: 3000 });
+        return;
+      }
+      const uploaded = result.file;
+      this.api.uploadFile(uploaded).subscribe({
+        next: (response) => {
+          const fileId = typeof response.id === 'string' ? parseInt(response.id, 10) : response.id;
+          pkg.files = [...pkg.files, {
+            fileCode: result.fileCode,
+            fileName: uploaded.name || result.fileName,
+            fileId,
+            fileNr: result.fileNr,
+            fileRenderType: result.fileRenderType || 'FORM',
+          }];
+          this.touch();
+          this.snack.open('Файл добавлен', 'Закрыть', { duration: 3000 });
+        },
+        error: (error: unknown) => this.fail(error, 'Ошибка загрузки файла'),
+      });
     });
   }
 
@@ -464,6 +532,7 @@ export class ProductVersionPageComponent implements OnInit {
   private loadCoverNames(lob: string): void {
     if (!lob) {
       this.coverNames.set(new Map());
+      this.lobFiles = [];
       return;
     }
     this.api.lob(lob).subscribe({
@@ -475,9 +544,17 @@ export class ProductVersionPageComponent implements OnInit {
           }
         }
         this.coverNames.set(names);
+        this.lobFiles = line.mpFiles ?? [];
       },
-      error: () => this.coverNames.set(new Map()),
+      error: () => {
+        this.coverNames.set(new Map());
+        this.lobFiles = [];
+      },
     });
+  }
+
+  protected fileRenderLabel(file: PackageFile): string {
+    return file.fileRenderType || 'FORM';
   }
 
   protected readonly waitingTypes = ['RANGE', 'LIST', 'NEXT_MONTH'];
@@ -528,50 +605,66 @@ export class ProductVersionPageComponent implements OnInit {
   }
 
   protected addCelRule(ruleType: string): void {
-    this.openCelRule({ ruleType, priority: 100, code: '', name: '', llmText: '', message: '' }, (rule) => {
+    if (!this.product.code?.trim()) {
+      this.snack.open('Сначала укажите код продукта', 'Закрыть', { duration: 3000 });
+      return;
+    }
+    this.openCelRule({
+      ruleType,
+      priority: 100,
+      code: '',
+      name: '',
+      llmText: '',
+      message: '',
+      expression: '',
+      scopeType: 'PRODUCT',
+      scopeCode: this.product.code,
+    }, (rule) => {
       this.product.celRules = [...(this.product.celRules ?? []), rule];
-      this.touch();
     });
   }
 
   protected editCelRule(rule: ProductCelRule): void {
-    this.openCelRule(rule, (updated) => {
-      this.product.celRules = (this.product.celRules ?? []).map((item) => item === rule ? { ...item, ...updated } : item);
-      this.touch();
+    this.openCelRule({
+      ...rule,
+      scopeType: rule.scopeType || 'PRODUCT',
+      scopeCode: rule.scopeCode || this.product.code,
+    }, (updated) => {
+      this.product.celRules = (this.product.celRules ?? []).map((item) => item.id === updated.id ? updated : item);
     });
   }
 
   protected deleteCelRule(rule: ProductCelRule): void {
-    this.product.celRules = (this.product.celRules ?? []).filter((item) => item !== rule);
-    this.touch();
+    if (rule.id == null) {
+      this.product.celRules = (this.product.celRules ?? []).filter((item) => item !== rule);
+      return;
+    }
+    if (!confirm(`Деактивировать правило «${rule.name}» (${rule.code})?`)) {
+      return;
+    }
+    this.rules.delete(rule.id).subscribe({
+      next: () => {
+        this.product.celRules = (this.product.celRules ?? []).filter((item) => item.id !== rule.id);
+        this.snack.open('Правило деактивировано', 'Закрыть', { duration: 2000 });
+      },
+      error: (error: unknown) => this.fail(error, 'Не удалось деактивировать правило'),
+    });
   }
 
   private openCelRule(rule: ProductCelRule, apply: (rule: ProductCelRule) => void): void {
-    this.dialog.open(FieldsDialogComponent, {
+    this.dialog.open(ProductRuleDialogComponent, {
       width: '640px',
       data: {
-        title: rule.code ? 'Редактировать правило' : 'Добавить правило',
-        fields: [
-          { key: 'code', label: 'Код' },
-          { key: 'name', label: 'Название' },
-          { key: 'priority', label: 'Приоритет', kind: 'number' },
-          { key: 'llmText', label: 'Текст правила', kind: 'textarea' },
-          { key: 'message', label: 'Текст ошибки', kind: 'textarea' },
-        ],
-        value: { ...rule },
+        rule,
+        productId: this.product.id,
+        productCode: this.product.code,
+        versionNo: this.product.versionNo,
       },
-    }).afterClosed().subscribe((result) => {
+    }).afterClosed().subscribe((result?: ProductCelRule) => {
       if (!result) {
         return;
       }
-      apply({
-        ...rule,
-        code: String(result['code'] ?? ''),
-        name: String(result['name'] ?? ''),
-        priority: Number(result['priority'] ?? 100),
-        llmText: String(result['llmText'] ?? ''),
-        message: String(result['message'] ?? ''),
-      });
+      apply(result);
     });
   }
 
@@ -697,10 +790,66 @@ export class ProductVersionPageComponent implements OnInit {
       next: (doc) => {
         const markdown = doc.markdown ?? '';
         const html = marked.parse(markdown, { async: false }) as string;
+        this.documentationMarkdown = markdown;
         this.documentationLoaded = true;
         this.documentationHtml = markdown.trim() ? this.sanitizer.bypassSecurityTrustHtml(html) : null;
       },
       error: (error: unknown) => this.fail(error, 'Документация недоступна'),
+    });
+  }
+
+  protected async downloadDocsPdf(): Promise<void> {
+    const element = this.docPdf()?.nativeElement;
+    if (!element || !this.documentationMarkdown.trim()) {
+      return;
+    }
+    const fileName = `product_${this.product.code || this.product.id}_v${this.product.versionNo}.pdf`;
+    const html2pdf = (await import('html2pdf.js')).default;
+    await html2pdf()
+      .set({
+        margin: [10, 10, 10, 10],
+        filename: fileName,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2, useCORS: true },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+      })
+      .from(element)
+      .save();
+  }
+
+  protected downloadApiYaml(): void {
+    if (this.downloadingApi || this.product.id == null) {
+      return;
+    }
+    this.downloadingApi = true;
+    forkJoin({
+      quote: this.api.exampleQuote(this.product.id, this.product.versionNo),
+      save: this.api.exampleSave(this.product.id, this.product.versionNo),
+    }).subscribe({
+      next: ({ quote, save }) => {
+        this.downloadingApi = false;
+        const yaml = buildProductSalesOpenApiYaml({
+          serverUrl: window.location.origin,
+          tenantCode: this.tenant.code(),
+          productCode: this.product.code || String(this.product.id),
+          productName: this.product.name || this.product.code || 'Product',
+          versionNo: this.product.versionNo,
+          quoteDocument: parseJsonDocument(quote),
+          saveDocument: parseJsonDocument(save),
+        });
+        const blob = new Blob([yaml], { type: 'application/yaml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `api_${this.product.code || this.product.id}_v${this.product.versionNo}.yaml`;
+        link.click();
+        URL.revokeObjectURL(url);
+        this.snack.open('api.yaml сохранён', 'Закрыть', { duration: 2000 });
+      },
+      error: (error: unknown) => {
+        this.downloadingApi = false;
+        this.fail(error, 'Не удалось получить примеры quote/save');
+      },
     });
   }
 
@@ -711,6 +860,30 @@ export class ProductVersionPageComponent implements OnInit {
     this.api.testRequest(this.product.id, this.product.versionNo, this.exampleType).subscribe({
       next: (text) => { this.exampleRequest = prettyJson(text); },
       error: (error: unknown) => this.fail(error, 'Пример недоступен'),
+    });
+  }
+
+  protected replaceExample(): void {
+    if (this.replacingExample || this.product.id == null) {
+      return;
+    }
+    const id = this.product.id;
+    const versionNo = this.product.versionNo;
+    const kind = this.exampleType;
+    this.replacingExample = true;
+    this.api.deleteTestRequest(id, versionNo, kind).pipe(
+      switchMap(() => this.api.testRequest(id, versionNo, kind)),
+    ).subscribe({
+      next: (text) => {
+        this.replacingExample = false;
+        this.exampleRequest = prettyJson(text);
+        this.exampleResponse = '';
+        this.snack.open('Пример заменён', 'Закрыть', { duration: 2000 });
+      },
+      error: (error: unknown) => {
+        this.replacingExample = false;
+        this.fail(error, 'Не удалось заменить пример');
+      },
     });
   }
 
@@ -764,6 +937,14 @@ export class ProductVersionPageComponent implements OnInit {
 
   private fail(error: unknown, fallback: string): void {
     this.snack.open(bffErrorMessage(error, fallback), 'Закрыть', { duration: 3500 });
+  }
+}
+
+function parseJsonDocument(text: string): unknown {
+  try {
+    return JSON.parse(text || '{}') as unknown;
+  } catch {
+    return {};
   }
 }
 

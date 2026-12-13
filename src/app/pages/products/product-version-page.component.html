@@ -93,6 +93,53 @@
       </section>
 
       <section class="panel pt-panel">
+        <h2 class="section-title">Оплата</h2>
+        <p class="hint">Допустимые способы оплаты и типы рассрочки для продукта.</p>
+        <div class="grid">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Способы оплаты</mat-label>
+            <mat-select [(ngModel)]="product.paymentTypeCode" multiple [disabled]="locked" (ngModelChange)="touch()">
+              @for (opt of paymentTypes; track opt.code) {
+                <mat-option [value]="opt.code">{{ opt.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Типы рассрочки</mat-label>
+            <mat-select [(ngModel)]="product.installmentTypeCode" multiple [disabled]="locked" (ngModelChange)="touch()">
+              @for (opt of installmentTypes; track opt.code) {
+                <mat-option [value]="opt.code">{{ opt.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Валюта договора</mat-label>
+            <mat-select [(ngModel)]="product.contractCurrencyCode" multiple [disabled]="locked" (ngModelChange)="touch()">
+              @for (opt of contractCurrencies; track opt.code) {
+                <mat-option [value]="opt.code">{{ opt.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Валюта оплаты</mat-label>
+            <mat-select [(ngModel)]="product.paymentCurrencyCode" multiple [disabled]="locked" (ngModelChange)="touch()">
+              @for (opt of currencies; track opt.code) {
+                <mat-option [value]="opt.code">{{ opt.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Валюты объекта страхования</mat-label>
+            <mat-select [(ngModel)]="product.insuredObjectCurrencyCodes" multiple [disabled]="locked" (ngModelChange)="touch()">
+              @for (opt of currencies; track opt.code) {
+                <mat-option [value]="opt.code">{{ opt.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        </div>
+      </section>
+
+      <section class="panel pt-panel">
         <h2 class="section-title">Генератор номеров</h2>
         <p class="hint">Правила для формирования номера договора.</p>
         <div class="grid">
@@ -136,10 +183,6 @@
 
   <mat-tab label="Ограничения">
     <div class="stack">
-      <section class="panel pt-panel">
-        <h2 class="section-title">Правила договора</h2>
-        <mat-checkbox [(ngModel)]="product.rules.insuredEqualsPolicyHolder" [disabled]="locked" (ngModelChange)="touch()">Страхователь = Застрахованный</mat-checkbox>
-      </section>
       <section class="panel pt-panel">
         <div class="toolbar"><h2 class="section-title">Проверки предрасчета</h2><button mat-flat-button class="pt-btn-accent" type="button" [disabled]="locked" (click)="addValidator('quote')"><mat-icon>add</mat-icon>Добавить</button></div>
         <table>
@@ -306,15 +349,15 @@
               </div>
               <table class="files">
                 <thead>
-                  <tr><th>Тип</th><th>Номер</th><th>Файл</th><th>Статический</th><th></th></tr>
+                  <tr><th>Тип</th><th>Номер</th><th>Файл</th><th>Тип рендера</th><th></th></tr>
                 </thead>
                 <tbody>
-                  @for (file of pkg.files; track file.fileCode) {
+                  @for (file of pkg.files; track file.fileCode + ':' + (file.fileNr ?? 1)) {
                     <tr>
                       <td>{{ file.fileCode }}</td>
                       <td>{{ file.fileNr ?? 1 }}</td>
                       <td>{{ file.fileName }}</td>
-                      <td>{{ file.isStatic ? 'да' : 'нет' }}</td>
+                      <td>{{ fileRenderLabel(file) }}</td>
                       <td class="row-actions"><button mat-icon-button type="button" class="danger" [disabled]="locked" (click)="deleteFile(pkg, file)"><mat-icon>delete</mat-icon></button></td>
                     </tr>
                   } @empty {
@@ -335,9 +378,16 @@
     <section class="panel pt-panel">
       <div class="side-toolbar">
         <button mat-stroked-button type="button" (click)="loadDocs()">Загрузить</button>
+        <button mat-stroked-button type="button" (click)="downloadDocsPdf()" [disabled]="!documentationMarkdown">
+          <mat-icon>picture_as_pdf</mat-icon>
+          Скачать PDF
+        </button>
+        <button mat-stroked-button type="button" title="Скачать OpenAPI (api.yaml)" [disabled]="downloadingApi || product.id == null" (click)="downloadApiYaml()">
+          api.yaml
+        </button>
       </div>
       @if (documentationHtml) {
-        <div class="markdown" [innerHTML]="documentationHtml"></div>
+        <div #docPdf class="markdown" [innerHTML]="documentationHtml"></div>
       } @else if (documentationLoaded) {
         <p class="state">Документация пуста</p>
       } @else {
@@ -357,6 +407,7 @@
           </mat-select>
         </mat-form-field>
         <button mat-stroked-button type="button" (click)="loadExample()">Загрузить</button>
+        <button mat-stroked-button type="button" [disabled]="replacingExample || product.id == null" (click)="replaceExample()">Заменить</button>
         <button mat-stroked-button type="button" (click)="executeExample()">Execute</button>
         <button mat-stroked-button type="button" (click)="saveExample()">Save</button>
       </div>
