@@ -17,6 +17,7 @@ import {
   PolicyVar,
   ProductSummary,
   ProductVersion,
+  RefFileRenderType,
 } from './catalog.models';
 import { UpstreamService } from './upstream.service';
 
@@ -299,5 +300,15 @@ export class CatalogApiService {
 
   deletePartnerCommission(id: number): Observable<void> {
     return this.api.delete<void>(`admin/commissions/configurations/${id}`);
+  }
+
+  listFileRenderTypes(): Observable<RefFileRenderType[]> {
+    return this.api.get<RefFileRenderType[]>('admin/ref-file-render-types');
+  }
+
+  uploadFile(file: File): Observable<{ id: string | number }> {
+    const form = new FormData();
+    form.append('file', file);
+    return this.api.postFormData<{ id: string | number }>('admin/files', form);
   }
 }

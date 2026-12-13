@@ -234,11 +234,19 @@ export interface ProductCover {
   limits: CoverLimit[];
 }
 
+export interface RefFileRenderType {
+  code: string;
+  name: string;
+}
+
 export interface PackageFile {
   fileCode: string;
   fileName: string;
+  fileId?: number;
+  /** Порядковый номер части ПФ (merge). */
   fileNr?: number;
-  isStatic?: boolean;
+  /** FORM | STATIC | IOLIST1 | IOLIST2 */
+  fileRenderType?: string;
 }
 
 export interface ProductPackage {

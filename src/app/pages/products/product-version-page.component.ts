@@ -19,6 +19,7 @@ import { bffErrorMessage } from '../../core/bff/bff-error';
 import { CatalogApiService } from '../../core/api/catalog-api.service';
 import {
   InsuranceCompany,
+  LobFile,
   PackageFile,
   PolicyForm,
   PolicyVar,
@@ -27,6 +28,7 @@ import {
   ProductPackage,
   ProductVersion,
   QuoteValidator,
+  RefFileRenderType,
   emptyProduct,
   normalizeProduct,
 } from '../../core/api/catalog.models';
@@ -35,6 +37,10 @@ import { ActionButtonComponent } from '../../shared/ui/action-button/action-butt
 import { LlmPromptComponent } from '../../shared/ui/llm-prompt/llm-prompt.component';
 import { PageHeaderComponent } from '../../shared/ui/page-header/page-header.component';
 import { FieldsDialogComponent } from '../../shared/ui/fields-dialog/fields-dialog.component';
+import {
+  PackageFileDialogComponent,
+  PackageFileDialogResult,
+} from './package-file-dialog.component';
 import { SchemaTreeComponent } from './schema-tree.component';
 import { SchemaVarDialogComponent } from './schema-var-dialog.component';
 
@@ -78,6 +84,13 @@ export class ProductVersionPageComponent implements OnInit {
   protected forms: PolicyForm[] = [];
   protected readonly openPackages = signal<ReadonlySet<string>>(new Set());
   private readonly coverNames = signal<ReadonlyMap<string, string>>(new Map());
+  private lobFiles: LobFile[] = [];
+  private readonly defaultRenderTypes: RefFileRenderType[] = [
+    { code: 'FORM', name: 'Pdf form' },
+    { code: 'STATIC', name: 'Pdf Файл без обработки' },
+    { code: 'IOLIST1', name: 'Список застрахованных 1' },
+    { code: 'IOLIST2', name: 'Список застрахованных 2' },
+  ];
   protected documentationHtml: SafeHtml | null = null;
   protected documentationLoaded = false;
   protected exampleType: 'quote' | 'policy' = 'quote';
@@ -355,30 +368,58 @@ export class ProductVersionPageComponent implements OnInit {
   }
 
   protected addFile(pkg: ProductPackage): void {
-    this.dialog.open(FieldsDialogComponent, {
+    if (!this.lobFiles.length) {
+      this.snack.open('В LOB нет типов печатных форм (mpFiles)', 'Закрыть', { duration: 3000 });
+      return;
+    }
+    this.api.listFileRenderTypes().subscribe({
+      next: (renderTypes) => this.openPackageFileDialog(pkg, renderTypes?.length ? renderTypes : this.defaultRenderTypes),
+      error: () => this.snack.open('Не удалось загрузить типы рендера', 'Закрыть', { duration: 3000 }),
+    });
+  }
+
+  private openPackageFileDialog(pkg: ProductPackage, renderTypes: RefFileRenderType[]): void {
+    this.dialog.open(PackageFileDialogComponent, {
       width: '480px',
       data: {
-        title: 'Файл пакета',
-        fields: [
-          { key: 'fileCode', label: 'Тип' },
-          { key: 'fileNr', label: 'Номер', kind: 'number' },
-          { key: 'fileName', label: 'Файл' },
-          { key: 'isStatic', label: 'Статический', kind: 'checkbox' },
-        ],
-        value: { fileNr: 1 },
+        lobFiles: this.lobFiles,
+        renderTypes,
+        existingKeys: (pkg.files ?? []).map((file) => ({
+          fileCode: file.fileCode,
+          fileNr: file.fileNr ?? 1,
+        })),
       },
-    }).afterClosed().subscribe((result) => {
+    }).afterClosed().subscribe((result: PackageFileDialogResult | undefined) => {
       if (!result) {
         return;
       }
-      const file: PackageFile = {
-        fileCode: String(result['fileCode'] ?? ''),
-        fileName: String(result['fileName'] ?? ''),
-        fileNr: Number(result['fileNr'] ?? 1) || 1,
-        isStatic: !!result['isStatic'],
-      };
-      pkg.files = [...pkg.files, file];
-      this.touch();
+      if (!result.file) {
+        pkg.files = [...pkg.files, {
+          fileCode: result.fileCode,
+          fileName: result.fileName,
+          fileNr: result.fileNr,
+          fileRenderType: result.fileRenderType || 'FORM',
+        }];
+        this.touch();
+        this.snack.open('Файл добавлен', 'Закрыть', { duration: 3000 });
+        return;
+      }
+      const uploaded = result.file;
+      this.api.uploadFile(uploaded).subscribe({
+        next: (response) => {
+          const fileId = typeof response.id === 'string' ? parseInt(response.id, 10) : response.id;
+          pkg.files = [...pkg.files, {
+            fileCode: result.fileCode,
+            fileName: uploaded.name || result.fileName,
+            fileId,
+            fileNr: result.fileNr,
+            fileRenderType: result.fileRenderType || 'FORM',
+          }];
+          this.touch();
+          this.snack.open('Файл добавлен', 'Закрыть', { duration: 3000 });
+        },
+        error: (error: unknown) => this.fail(error, 'Ошибка загрузки файла'),
+      });
     });
   }
 
@@ -464,6 +505,7 @@ export class ProductVersionPageComponent implements OnInit {
   private loadCoverNames(lob: string): void {
     if (!lob) {
       this.coverNames.set(new Map());
+      this.lobFiles = [];
       return;
     }
     this.api.lob(lob).subscribe({
@@ -475,9 +517,17 @@ export class ProductVersionPageComponent implements OnInit {
           }
         }
         this.coverNames.set(names);
+        this.lobFiles = line.mpFiles ?? [];
       },
-      error: () => this.coverNames.set(new Map()),
+      error: () => {
+        this.coverNames.set(new Map());
+        this.lobFiles = [];
+      },
     });
+  }
+
+  protected fileRenderLabel(file: PackageFile): string {
+    return file.fileRenderType || 'FORM';
   }
 
   protected readonly waitingTypes = ['RANGE', 'LIST', 'NEXT_MONTH'];

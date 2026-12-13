@@ -306,15 +306,15 @@
               </div>
               <table class="files">
                 <thead>
-                  <tr><th>Тип</th><th>Номер</th><th>Файл</th><th>Статический</th><th></th></tr>
+                  <tr><th>Тип</th><th>Номер</th><th>Файл</th><th>Тип рендера</th><th></th></tr>
                 </thead>
                 <tbody>
-                  @for (file of pkg.files; track file.fileCode) {
+                  @for (file of pkg.files; track file.fileCode + ':' + (file.fileNr ?? 1)) {
                     <tr>
                       <td>{{ file.fileCode }}</td>
                       <td>{{ file.fileNr ?? 1 }}</td>
                       <td>{{ file.fileName }}</td>
-                      <td>{{ file.isStatic ? 'да' : 'нет' }}</td>
+                      <td>{{ fileRenderLabel(file) }}</td>
                       <td class="row-actions"><button mat-icon-button type="button" class="danger" [disabled]="locked" (click)="deleteFile(pkg, file)"><mat-icon>delete</mat-icon></button></td>
                     </tr>
                   } @empty {
