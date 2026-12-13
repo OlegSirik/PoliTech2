@@ -93,6 +93,53 @@
       </section>
 
       <section class="panel pt-panel">
+        <h2 class="section-title">Оплата</h2>
+        <p class="hint">Допустимые способы оплаты и типы рассрочки для продукта.</p>
+        <div class="grid">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Способы оплаты</mat-label>
+            <mat-select [(ngModel)]="product.paymentTypeCode" multiple [disabled]="locked" (ngModelChange)="touch()">
+              @for (opt of paymentTypeOptions; track opt.code) {
+                <mat-option [value]="opt.code">{{ opt.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Типы рассрочки</mat-label>
+            <mat-select [(ngModel)]="product.installmentTypeCode" multiple [disabled]="locked" (ngModelChange)="touch()">
+              @for (opt of installmentTypeOptions; track opt.code) {
+                <mat-option [value]="opt.code">{{ opt.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Валюта договора</mat-label>
+            <mat-select [(ngModel)]="product.contractCurrencyCode" multiple [disabled]="locked" (ngModelChange)="touch()">
+              @for (opt of contractCurrencyOptions; track opt.code) {
+                <mat-option [value]="opt.code">{{ opt.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Валюта оплаты</mat-label>
+            <mat-select [(ngModel)]="product.paymentCurrencyCode" multiple [disabled]="locked" (ngModelChange)="touch()">
+              @for (opt of currencyCodeOptions; track opt.code) {
+                <mat-option [value]="opt.code">{{ opt.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Валюты объекта страхования</mat-label>
+            <mat-select [(ngModel)]="product.insuredObjectCurrencyCodes" multiple [disabled]="locked" (ngModelChange)="touch()">
+              @for (opt of currencyCodeOptions; track opt.code) {
+                <mat-option [value]="opt.code">{{ opt.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        </div>
+      </section>
+
+      <section class="panel pt-panel">
         <h2 class="section-title">Генератор номеров</h2>
         <p class="hint">Правила для формирования номера договора.</p>
         <div class="grid">

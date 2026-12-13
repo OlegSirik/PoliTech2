@@ -17,6 +17,7 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { bffErrorMessage } from '../../core/bff/bff-error';
 import { CatalogApiService } from '../../core/api/catalog-api.service';
+import { RefDataItem, RefDictsService } from '../../core/api/refdicts.service';
 import {
   InsuranceCompany,
   PackageFile,
@@ -62,6 +63,7 @@ import { SchemaVarDialogComponent } from './schema-var-dialog.component';
 })
 export class ProductVersionPageComponent implements OnInit {
   private readonly api = inject(CatalogApiService);
+  private readonly refDicts = inject(RefDictsService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly snack = inject(MatSnackBar);
@@ -76,6 +78,10 @@ export class ProductVersionPageComponent implements OnInit {
   protected product: ProductVersion = emptyProduct();
   protected companies: InsuranceCompany[] = [];
   protected forms: PolicyForm[] = [];
+  protected paymentTypeOptions: RefDataItem[] = [];
+  protected installmentTypeOptions: RefDataItem[] = [];
+  protected contractCurrencyOptions: RefDataItem[] = [];
+  protected currencyCodeOptions: RefDataItem[] = [];
   protected readonly openPackages = signal<ReadonlySet<string>>(new Set());
   private readonly coverNames = signal<ReadonlyMap<string, string>>(new Map());
   protected documentationHtml: SafeHtml | null = null;
@@ -87,6 +93,7 @@ export class ProductVersionPageComponent implements OnInit {
   ngOnInit(): void {
     this.api.insuranceCompanies().subscribe({ next: (items) => { this.companies = items ?? []; }, error: () => { this.companies = []; } });
     this.api.policyForms().subscribe({ next: (items) => { this.forms = items ?? []; }, error: () => { this.forms = []; } });
+    this.loadPaymentRefdicts();
     const id = Number(this.route.snapshot.paramMap.get('id'));
     const versionNo = Number(this.route.snapshot.paramMap.get('versionNo'));
     this.api.product(id, versionNo).subscribe({
@@ -95,6 +102,25 @@ export class ProductVersionPageComponent implements OnInit {
         this.loadCoverNames(this.product.lob);
       },
       error: (error: unknown) => this.fail(error, 'Продукт не найден'),
+    });
+  }
+
+  private loadPaymentRefdicts(): void {
+    this.refDicts.listItems('paymentType').subscribe({
+      next: (list) => { this.paymentTypeOptions = list ?? []; },
+      error: () => { this.paymentTypeOptions = []; },
+    });
+    this.refDicts.listItems('installmentType').subscribe({
+      next: (list) => { this.installmentTypeOptions = list ?? []; },
+      error: () => { this.installmentTypeOptions = []; },
+    });
+    this.refDicts.listItems('contractCurrencyCode').subscribe({
+      next: (list) => { this.contractCurrencyOptions = list ?? []; },
+      error: () => { this.contractCurrencyOptions = []; },
+    });
+    this.refDicts.listItems('currencyCode').subscribe({
+      next: (list) => { this.currencyCodeOptions = list ?? []; },
+      error: () => { this.currencyCodeOptions = []; },
     });
   }
 
@@ -161,7 +187,17 @@ export class ProductVersionPageComponent implements OnInit {
   }
 
   protected exportFile(): void {
-    downloadJson(`product_${this.product.code || 'new'}.json`, this.product);
+    if (this.product.id == null || this.product.versionNo == null) {
+      this.snack.open('Сначала сохраните продукт', 'Закрыть', { duration: 3000 });
+      return;
+    }
+    this.api.exportBundle(this.product.id, this.product.versionNo).subscribe({
+      next: (bundle) => {
+        downloadJson(`product_${this.product.code || 'new'}_${Date.now()}.json`, bundle);
+        this.snack.open('JSON файл сохранен', 'Закрыть', { duration: 2000 });
+      },
+      error: (error: unknown) => this.fail(error, 'Ошибка выгрузки продукта'),
+    });
   }
 
   protected async importFile(): Promise<void> {

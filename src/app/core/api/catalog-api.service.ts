@@ -15,6 +15,7 @@ import {
   LobSummary,
   PolicyForm,
   PolicyVar,
+  ProductBundle,
   ProductSummary,
   ProductVersion,
 } from './catalog.models';
@@ -58,6 +59,10 @@ export class CatalogApiService {
 
   product(id: number, versionNo: number): Observable<ProductVersion> {
     return this.api.get<ProductVersion>(`admin/products/${id}/versions/${versionNo}`);
+  }
+
+  exportBundle(id: number, versionNo: number): Observable<ProductBundle> {
+    return this.api.get<ProductBundle>(`admin/products/${id}/versions/${versionNo}/bundle`);
   }
 
   assistProduct(productId: number, versionNo: number, userMessage: string, taskType: string): Observable<{ success?: boolean; result?: unknown; warnings?: string[]; errors?: string[] }> {

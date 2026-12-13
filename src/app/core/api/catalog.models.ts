@@ -280,6 +280,27 @@ export interface ProductVersion {
   vars: PolicyVar[];
   rules: { insuredEqualsPolicyHolder: boolean };
   celRules?: ProductCelRule[];
+  /** Allowed payment methods (refdict paymentType); multi-select */
+  paymentTypeCode?: string[];
+  /** Allowed installment types (refdict installmentType); multi-select */
+  installmentTypeCode?: string[];
+  /** Allowed contract currencies (refdict contractCurrencyCode); multi-select */
+  contractCurrencyCode?: string[];
+  /** Allowed payment currencies (refdict currencyCode); multi-select */
+  paymentCurrencyCode?: string[];
+  /** Allowed insured-object currencies (refdict currencyCode); multi-select */
+  insuredObjectCurrencyCodes?: string[];
+}
+
+/** Product + calculators + examples from admin/.../bundle. */
+export interface ProductBundle {
+  product: ProductVersion;
+  calculators?: unknown[];
+  examples?: {
+    quote?: unknown;
+    policy?: unknown;
+  };
+  celRules?: ProductCelRule[];
 }
 
 export interface CalculatorVar {
@@ -378,6 +399,11 @@ export function emptyProduct(partial: Partial<ProductVersion> = {}): ProductVers
     packages: [],
     vars: [],
     rules: { insuredEqualsPolicyHolder: false },
+    paymentTypeCode: [],
+    installmentTypeCode: [],
+    contractCurrencyCode: ['RUB'],
+    paymentCurrencyCode: ['RUB'],
+    insuredObjectCurrencyCodes: ['RUB'],
     ...partial,
   };
 }
@@ -405,7 +431,16 @@ export function normalizeProduct(value: ProductVersion): ProductVersion {
     vars: value.vars ?? [],
     rules: { insuredEqualsPolicyHolder: !!value.rules?.insuredEqualsPolicyHolder },
     celRules: value.celRules ?? [],
+    paymentTypeCode: asStringArray(value.paymentTypeCode),
+    installmentTypeCode: asStringArray(value.installmentTypeCode),
+    contractCurrencyCode: asStringArray(value.contractCurrencyCode),
+    paymentCurrencyCode: asStringArray(value.paymentCurrencyCode),
+    insuredObjectCurrencyCodes: asStringArray(value.insuredObjectCurrencyCodes),
   };
+}
+
+function asStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.map((item) => String(item)) : [];
 }
 
 export function emptyCalculator(productId: string, versionNo: string, packageNo: string): CalculatorDocument {
