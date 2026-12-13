@@ -205,6 +205,10 @@ export interface PolicyVar {
   varType: string;
   varCdm?: string;
   varList?: string;
+  /** Формат значения: @код или регулярное выражение */
+  format?: string;
+  /** Пример значения, если нет справочника */
+  example?: string;
   varNr: number;
   name?: string;
   isSystem?: boolean;
