@@ -3,6 +3,7 @@ import { Component, ElementRef, OnInit, inject, signal, viewChild } from '@angul
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { marked } from 'marked';
 import { forkJoin } from 'rxjs';
+import { switchMap } from 'rxjs/operators';
 
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -107,6 +108,7 @@ export class ProductVersionPageComponent implements OnInit {
   protected documentationMarkdown = '';
   protected documentationLoaded = false;
   protected downloadingApi = false;
+  protected replacingExample = false;
   protected exampleType: 'quote' | 'policy' = 'quote';
   protected exampleRequest = '';
   protected exampleResponse = '';
@@ -858,6 +860,30 @@ export class ProductVersionPageComponent implements OnInit {
     this.api.testRequest(this.product.id, this.product.versionNo, this.exampleType).subscribe({
       next: (text) => { this.exampleRequest = prettyJson(text); },
       error: (error: unknown) => this.fail(error, 'Пример недоступен'),
+    });
+  }
+
+  protected replaceExample(): void {
+    if (this.replacingExample || this.product.id == null) {
+      return;
+    }
+    const id = this.product.id;
+    const versionNo = this.product.versionNo;
+    const kind = this.exampleType;
+    this.replacingExample = true;
+    this.api.deleteTestRequest(id, versionNo, kind).pipe(
+      switchMap(() => this.api.testRequest(id, versionNo, kind)),
+    ).subscribe({
+      next: (text) => {
+        this.replacingExample = false;
+        this.exampleRequest = prettyJson(text);
+        this.exampleResponse = '';
+        this.snack.open('Пример заменён', 'Закрыть', { duration: 2000 });
+      },
+      error: (error: unknown) => {
+        this.replacingExample = false;
+        this.fail(error, 'Не удалось заменить пример');
+      },
     });
   }
 

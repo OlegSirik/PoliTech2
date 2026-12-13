@@ -38,6 +38,10 @@ export class UpstreamService {
     return this.http.request<T>('DELETE', this.url(path), { body });
   }
 
+  deleteText(path: string): Observable<string> {
+    return this.http.delete(this.url(path), { responseType: 'text' });
+  }
+
   private url(path: string): string {
     return `/bff/upstream/${path.replace(/^\/+/, '')}`;
   }

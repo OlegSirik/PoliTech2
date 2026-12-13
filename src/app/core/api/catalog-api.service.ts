@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
+import { map } from 'rxjs/operators';
 import {
   CalculatorDocument,
   CalculatorTemplate,
@@ -112,6 +113,10 @@ export class CatalogApiService {
 
   testRequest(id: number, versionNo: number, kind: 'quote' | 'policy'): Observable<string> {
     return this.api.getText(`admin/text/${kind}/${id}/${versionNo}`);
+  }
+
+  deleteTestRequest(id: number, versionNo: number, kind: 'quote' | 'policy'): Observable<void> {
+    return this.api.deleteText(`admin/text/${kind}/${id}/${versionNo}`).pipe(map(() => undefined));
   }
 
   saveTestRequest(id: number, versionNo: number, kind: 'quote' | 'policy', body: unknown): Observable<string> {

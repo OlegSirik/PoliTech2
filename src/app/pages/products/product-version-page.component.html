@@ -407,6 +407,7 @@
           </mat-select>
         </mat-form-field>
         <button mat-stroked-button type="button" (click)="loadExample()">Загрузить</button>
+        <button mat-stroked-button type="button" [disabled]="replacingExample || product.id == null" (click)="replaceExample()">Заменить</button>
         <button mat-stroked-button type="button" (click)="executeExample()">Execute</button>
         <button mat-stroked-button type="button" (click)="saveExample()">Save</button>
       </div>
