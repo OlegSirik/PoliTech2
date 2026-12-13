@@ -205,6 +205,10 @@ export interface PolicyVar {
   varType: string;
   varCdm?: string;
   varList?: string;
+  /** Маска: @email или регулярное выражение. */
+  format?: string;
+  /** Пример значения. */
+  example?: string;
   varNr: number;
   name?: string;
   isSystem?: boolean;
@@ -268,6 +272,9 @@ export interface ProductCelRule {
   message?: string;
   expression?: string;
   scopeType?: string;
+  scopeCode?: string;
+  recordStatus?: string;
+  expressionLanguage?: string;
 }
 
 export interface ProductVersion {
@@ -279,6 +286,16 @@ export interface ProductVersion {
   versionNo: number;
   versionStatus?: string;
   policyFormPageId?: string | null;
+  /** Способы оплаты (справочник paymentType). */
+  paymentTypeCode?: string[];
+  /** Типы рассрочки (справочник installmentType). */
+  installmentTypeCode?: string[];
+  /** Валюта договора (справочник contractCurrencyCode). */
+  contractCurrencyCode?: string[];
+  /** Валюта оплаты (справочник currencyCode). */
+  paymentCurrencyCode?: string[];
+  /** Валюты объекта страхования (справочник currencyCode). */
+  insuredObjectCurrencyCodes?: string[];
   waitingPeriod: { validatorType?: string; validatorValue?: string };
   policyTerm: { validatorType?: string; validatorValue?: string };
   numberGenerator: { mask: string; maxValue: number; resetPolicy: string; xorMask: string };
@@ -286,7 +303,6 @@ export interface ProductVersion {
   saveValidator: QuoteValidator[];
   packages: ProductPackage[];
   vars: PolicyVar[];
-  rules: { insuredEqualsPolicyHolder: boolean };
   celRules?: ProductCelRule[];
 }
 
@@ -373,11 +389,18 @@ export function normalizeLob(value: LobDocument): LobDocument {
 }
 
 export function emptyProduct(partial: Partial<ProductVersion> = {}): ProductVersion {
+  const rest = { ...partial } as Partial<ProductVersion> & { rules?: unknown };
+  delete rest.rules;
   return {
     lob: '',
     code: '',
     name: '',
     versionNo: 1,
+    paymentTypeCode: [],
+    installmentTypeCode: [],
+    contractCurrencyCode: ['RUB'],
+    paymentCurrencyCode: ['RUB'],
+    insuredObjectCurrencyCodes: ['RUB'],
     waitingPeriod: {},
     policyTerm: {},
     numberGenerator: { mask: '', maxValue: 0, resetPolicy: 'MONTHLY', xorMask: '' },
@@ -385,8 +408,7 @@ export function emptyProduct(partial: Partial<ProductVersion> = {}): ProductVers
     saveValidator: [],
     packages: [],
     vars: [],
-    rules: { insuredEqualsPolicyHolder: false },
-    ...partial,
+    ...rest,
   };
 }
 
@@ -396,6 +418,11 @@ export function normalizeProduct(value: ProductVersion): ProductVersion {
     ...base,
     insCompanyId: value.insCompanyId ?? null,
     policyFormPageId: value.policyFormPageId ?? null,
+    paymentTypeCode: stringList(value.paymentTypeCode),
+    installmentTypeCode: stringList(value.installmentTypeCode),
+    contractCurrencyCode: stringList(value.contractCurrencyCode),
+    paymentCurrencyCode: stringList(value.paymentCurrencyCode),
+    insuredObjectCurrencyCodes: stringList(value.insuredObjectCurrencyCodes),
     waitingPeriod: value.waitingPeriod ?? {},
     policyTerm: value.policyTerm ?? {},
     numberGenerator: { ...base.numberGenerator, ...(value.numberGenerator ?? {}) },
@@ -411,7 +438,6 @@ export function normalizeProduct(value: ProductVersion): ProductVersion {
       files: item.files ?? [],
     })),
     vars: value.vars ?? [],
-    rules: { insuredEqualsPolicyHolder: !!value.rules?.insuredEqualsPolicyHolder },
     celRules: value.celRules ?? [],
   };
 }
@@ -436,6 +462,10 @@ export function normalizeCalculator(value: CalculatorDocument): CalculatorDocume
     formulas: (value.formulas ?? []).map((item) => ({ ...item, lines: item.lines ?? [] })),
     coefficients: (value.coefficients ?? []).map((item) => ({ ...item, columns: item.columns ?? [] })),
   };
+}
+
+function stringList(value: string[] | undefined): string[] {
+  return Array.isArray(value) ? value : [];
 }
 
 export function workingVersion(product: ProductSummary): number {

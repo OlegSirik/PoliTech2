@@ -40,10 +40,19 @@ import { RefDataItem, RefDict, RefDictsService } from '../../core/api/refdicts.s
         <input matInput [(ngModel)]="model.varDataType" readonly>
       </mat-form-field>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
-        <mat-label>Справочник</mat-label>
-        <input matInput [value]="listLabel" readonly>
+        <mat-label>Формат</mat-label>
+        <input matInput [(ngModel)]="model.format" maxlength="100">
+        <mat-hint>&#64;email или регулярное выражение</mat-hint>
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Пример</mat-label>
+        <input matInput [(ngModel)]="model.example" maxlength="100">
       </mat-form-field>
       @if (listCode) {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Справочник</mat-label>
+          <input matInput [value]="listLabel" readonly>
+        </mat-form-field>
         <mat-form-field appearance="outline" subscriptSizing="dynamic">
           <mat-label>Значения</mat-label>
           <mat-select multiple [(ngModel)]="selectedValues" (ngModelChange)="onValues($event)">
@@ -51,11 +60,6 @@ import { RefDataItem, RefDict, RefDictsService } from '../../core/api/refdicts.s
               <mat-option [value]="item.code">{{ item.name }}</mat-option>
             }
           </mat-select>
-        </mat-form-field>
-      } @else {
-        <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-label>Значение</mat-label>
-          <input matInput [(ngModel)]="model.varValue">
         </mat-form-field>
       }
       <mat-checkbox [(ngModel)]="model.isTarifFactor">Тарифный фактор</mat-checkbox>
@@ -87,6 +91,8 @@ export class SchemaVarDialogComponent implements OnInit {
       varDataType: variable.varDataType ?? '',
       varValue: variable.varValue ?? '',
       varType: variable.varType ?? '',
+      format: variable.format ?? '',
+      example: variable.example ?? '',
       isTarifFactor: !!variable.isTarifFactor,
     };
     this.listCode = (variable.varList ?? '').trim();
@@ -116,8 +122,10 @@ export class SchemaVarDialogComponent implements OnInit {
 
   protected save(): void {
     this.model.varName = this.model.varName.trim();
-    if (!this.listCode) {
-      this.model.varValue = (this.model.varValue ?? '').trim();
+    this.model.format = (this.model.format ?? '').trim();
+    this.model.example = (this.model.example ?? '').trim();
+    if (this.listCode) {
+      this.model.varValue = this.selectedValues.join(',');
     }
     this.ref.close(this.model);
   }

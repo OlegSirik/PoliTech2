@@ -4,6 +4,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
+import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ProductCelRule } from '../../core/api/catalog.models';
 import { LlmAssistResponse, RuleAssistService } from '../../core/api/rule-assist.service';
@@ -19,11 +20,22 @@ export interface ProductRuleDialogData {
 
 @Component({
   selector: 'pt-product-rule-dialog',
-  imports: [FormsModule, MatButtonModule, MatDialogModule, MatFormFieldModule, MatInputModule],
+  imports: [FormsModule, MatButtonModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatSelectModule],
   template: `
     <h2 mat-dialog-title>{{ isNew ? 'Добавить правило' : 'Редактировать правило' }}</h2>
     <div mat-dialog-content class="body">
-      <p class="hint">Область: {{ model.scopeType }} / {{ model.scopeCode }} · {{ model.ruleType }}</p>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Область (scope)</mat-label>
+        <mat-select [(ngModel)]="model.scopeType" disabled>
+          @for (scope of scopeTypes; track scope) {
+            <mat-option [value]="scope">{{ scope }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Scope code</mat-label>
+        <input matInput [(ngModel)]="model.scopeCode" readonly placeholder="продукт / продукт/пакет / LOB / tenant / client_id">
+      </mat-form-field>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Код</mat-label>
         <input matInput [(ngModel)]="model.code" [readonly]="!isNew">
@@ -33,15 +45,23 @@ export interface ProductRuleDialogData {
         <input matInput [(ngModel)]="model.name">
       </mat-form-field>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Тип правила</mat-label>
+        <mat-select [(ngModel)]="model.ruleType" disabled>
+          @for (type of ruleTypes; track type) {
+            <mat-option [value]="type">{{ type }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Приоритет</mat-label>
         <input matInput type="number" [(ngModel)]="model.priority">
       </mat-form-field>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Текст правила</mat-label>
-        <textarea matInput rows="3" [(ngModel)]="model.llmText" placeholder="Опишите правило обычным языком"></textarea>
+        <textarea matInput rows="2" [(ngModel)]="model.llmText" placeholder="Опишите правило на естественном языке"></textarea>
       </mat-form-field>
       @if (!llmReady()) {
-        <p class="hint">LLM для тенанта не настроен или выключен. Выражение можно ввести вручную.</p>
+        <p class="hint">LLM не настроен или отключён. Выражение можно ввести вручную.</p>
       }
       <div>
         <button mat-stroked-button type="button" [disabled]="!canAsk()" (click)="askLlm()">
@@ -49,12 +69,12 @@ export interface ProductRuleDialogData {
         </button>
       </div>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
-        <mat-label>CEL-выражение (true = выполнено)</mat-label>
-        <textarea matInput rows="4" [(ngModel)]="model.expression"></textarea>
+        <mat-label>CEL-выражение (true = OK)</mat-label>
+        <textarea matInput rows="3" [(ngModel)]="model.expression"></textarea>
       </mat-form-field>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
-        <mat-label>Текст ошибки</mat-label>
-        <textarea matInput rows="2" [(ngModel)]="model.message"></textarea>
+        <mat-label>Сообщение при нарушении</mat-label>
+        <input matInput [(ngModel)]="model.message">
       </mat-form-field>
     </div>
     <div mat-dialog-actions align="end">
@@ -77,6 +97,13 @@ export class ProductRuleDialogComponent implements OnInit {
   protected readonly data = inject<ProductRuleDialogData>(MAT_DIALOG_DATA);
   protected readonly ref = inject<MatDialogRef<ProductRuleDialogComponent, ProductCelRule>>(MatDialogRef);
 
+  protected readonly scopeTypes: RuleScopeType[] = ['PRODUCT', 'LOB', 'TENANT', 'CLIENT'];
+  protected readonly ruleTypes: RuleType[] = [
+    'PRE_QUOTE_VALIDATION',
+    'POST_QUOTE_VALIDATION',
+    'PRE_SAVE_VALIDATION',
+    'UNDERWRITING',
+  ];
   protected readonly isNew = this.data.rule.id == null;
   protected readonly model: ProductCelRule = {
     ...this.data.rule,
