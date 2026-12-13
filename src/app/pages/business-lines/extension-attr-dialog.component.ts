@@ -37,6 +37,15 @@ const CODE_PATTERN = /^[a-z][a-zA-Z0-9]*$/;
         </mat-select>
       </mat-form-field>
       <mat-form-field appearance="outline">
+        <mat-label>Формат</mat-label>
+        <input matInput [(ngModel)]="format" maxlength="100">
+        <mat-hint>&#64;email или регулярное выражение</mat-hint>
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Пример</mat-label>
+        <input matInput [(ngModel)]="example" maxlength="100">
+      </mat-form-field>
+      <mat-form-field appearance="outline">
         <mat-label>Список (varList)</mat-label>
         <input matInput [(ngModel)]="varList">
       </mat-form-field>
@@ -58,6 +67,8 @@ export class ExtensionAttrDialogComponent {
   protected code = '';
   protected varName = '';
   protected varDataType: LobExtensionAttributeRequest['varDataType'] = 'STRING';
+  protected format = '';
+  protected example = '';
   protected varList = '';
 
   protected isValid(): boolean {
@@ -74,6 +85,8 @@ export class ExtensionAttrDialogComponent {
       varName: this.varName.trim(),
       varDataType: this.varDataType,
       varList: this.varList.trim() || null,
+      format: this.format.trim() || null,
+      example: this.example.trim() || null,
     });
   }
 }

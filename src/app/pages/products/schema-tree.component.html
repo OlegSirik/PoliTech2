@@ -42,6 +42,11 @@
               <mat-icon>add</mat-icon>
             </button>
           } @else {
+            @if (actions() === 'line' && isExtensionContainer(row.node.source)) {
+              <button mat-icon-button type="button" matTooltip="Добавить параметр" [disabled]="locked()" [attr.aria-label]="'Добавить параметр: ' + row.node.source.varName" (click)="addAttribute.emit(row.node.source)">
+                <mat-icon>add</mat-icon>
+              </button>
+            }
             <pt-action-button kind="edit" [disabled]="locked() || isObject(row.node.source)" (pressed)="edit.emit(row.node.source)" />
             <pt-action-button kind="delete" [disabled]="locked() || !!row.node.source.isSystem" (pressed)="remove.emit(row.node.source)" />
           }

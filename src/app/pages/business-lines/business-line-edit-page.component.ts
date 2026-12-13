@@ -15,20 +15,49 @@ import {
   CalculatorTemplate,
   LobCover,
   LobDocument,
+  LobExtensionAttributeRequest,
   LobFile,
   LobVar,
   PolicyVar,
+  ProductCelRule,
   emptyLob,
   normalizeLob,
 } from '../../core/api/catalog.models';
 import { downloadJson, pickJsonFile } from '../../core/api/json-file';
+import { RulesService } from '../../core/api/rules.service';
 import { PageHeaderComponent } from '../../shared/ui/page-header/page-header.component';
-import { FieldsDialogComponent } from '../../shared/ui/fields-dialog/fields-dialog.component';
+import { DialogField, FieldsDialogComponent } from '../../shared/ui/fields-dialog/fields-dialog.component';
 import { SchemaTreeComponent } from '../products/schema-tree.component';
+import { ProductRuleDialogComponent } from '../products/product-rule-dialog.component';
 import { ActionButtonComponent } from '../../shared/ui/action-button/action-button.component';
 import { LlmPromptComponent } from '../../shared/ui/llm-prompt/llm-prompt.component';
 import { TariffTablesComponent } from '../../shared/ui/tariff-tables/tariff-tables.component';
 import { TariffTable } from '../../shared/ui/tariff-tables/tariff-table.model';
+import { ExtensionAttrDialogComponent } from './extension-attr-dialog.component';
+import { LobFileDialogComponent } from './lob-file-dialog.component';
+
+const VAR_TYPE_OPTIONS = [
+  { value: 'IN', label: 'IN' },
+  { value: 'VAR', label: 'VAR' },
+  { value: 'CONST', label: 'OUT' },
+];
+const VAR_DATA_TYPES = ['STRING', 'NUMBER', 'OBJECT'];
+
+function schemaFields(withCode: boolean): DialogField[] {
+  const fields: DialogField[] = [];
+  if (withCode) {
+    fields.push({ key: 'varCode', label: 'Код' });
+  }
+  fields.push(
+    { key: 'varName', label: 'Название' },
+    { key: 'varPath', label: 'Путь' },
+    { key: 'varType', label: 'Тип', kind: 'select', options: VAR_TYPE_OPTIONS },
+    { key: 'varDataType', label: 'Тип данных', kind: 'select', options: VAR_DATA_TYPES },
+    { key: 'format', label: 'Формат', hint: '@email или регулярное выражение', maxlength: 100 },
+    { key: 'example', label: 'Пример', maxlength: 100 },
+  );
+  return fields;
+}
 @Component({
   selector: 'pt-business-line-edit-page',
   imports: [
@@ -52,6 +81,7 @@ import { TariffTable } from '../../shared/ui/tariff-tables/tariff-table.model';
 })
 export class BusinessLineEditPageComponent implements OnInit {
   private readonly api = inject(CatalogApiService);
+  private readonly rules = inject(RulesService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly snack = inject(MatSnackBar);
@@ -65,6 +95,14 @@ export class BusinessLineEditPageComponent implements OnInit {
   protected line: LobDocument = emptyLob();
   protected coverPrompt = '';
   protected templates: CalculatorTemplate[] = [];
+  protected lobRules: ProductCelRule[] = [];
+  protected readonly rulesLoading = signal(false);
+  protected readonly celGroups = [
+    { ruleType: 'PRE_QUOTE_VALIDATION', title: 'PRE QUOTE' },
+    { ruleType: 'POST_QUOTE_VALIDATION', title: 'POST QUOTE' },
+    { ruleType: 'PRE_SAVE_VALIDATION', title: 'PRE SAVE' },
+    { ruleType: 'UNDERWRITING', title: 'UNDERWRITING' },
+  ];
 
   ngOnInit(): void {
     const id = this.route.snapshot.paramMap.get('id');
@@ -146,16 +184,9 @@ export class BusinessLineEditPageComponent implements OnInit {
       ? [
           { key: 'varCode', label: 'Код' },
           { key: 'varName', label: 'Название' },
-          { key: 'varValue', label: 'Значение', kind: 'textarea' as const },
+          { key: 'varValue', label: 'Шаблон текста', kind: 'textarea' as const },
         ]
-      : [
-          { key: 'varCode', label: 'Код' },
-          { key: 'varName', label: 'Название' },
-          { key: 'varPath', label: 'Путь' },
-          { key: 'varType', label: 'Тип' },
-          { key: 'varDataType', label: 'Тип данных' },
-          { key: 'varValue', label: 'Значение' },
-        ];
+      : schemaFields(true);
     this.dialog.open(FieldsDialogComponent, {
       width: '520px',
       data: { title: text ? 'Строка' : 'Поле схемы', fields, value: text ? {} : { varType: 'IN', varDataType: 'STRING' } },
@@ -169,7 +200,9 @@ export class BusinessLineEditPageComponent implements OnInit {
         varPath: String(result['varPath'] ?? ''),
         varType: text ? 'TEXT' : String(result['varType'] ?? 'IN'),
         varDataType: text ? 'STRING' : String(result['varDataType'] ?? 'STRING'),
-        varValue: String(result['varValue'] ?? ''),
+        varValue: text ? String(result['varValue'] ?? '') : '',
+        format: text ? undefined : String(result['format'] ?? '').trim(),
+        example: text ? undefined : String(result['example'] ?? '').trim(),
         varNr: this.line.mpVars.length + (text ? 1000 : 1),
       };
       if (!variable.varCode) {
@@ -181,17 +214,18 @@ export class BusinessLineEditPageComponent implements OnInit {
   }
 
   protected editVar(variable: PolicyVar): void {
+    const text = (variable.varType ?? '').toUpperCase() === 'TEXT';
+    const fields = text
+      ? [
+          { key: 'varName', label: 'Название' },
+          { key: 'varValue', label: 'Шаблон текста', kind: 'textarea' as const },
+        ]
+      : schemaFields(false);
     this.dialog.open(FieldsDialogComponent, {
       width: '520px',
       data: {
         title: variable.varCode,
-        fields: [
-          { key: 'varName', label: 'Название' },
-          { key: 'varPath', label: 'Путь' },
-          { key: 'varType', label: 'Тип' },
-          { key: 'varDataType', label: 'Тип данных' },
-          { key: 'varValue', label: 'Значение', kind: 'textarea' },
-        ],
+        fields,
         value: { ...variable },
       },
     }).afterClosed().subscribe((result) => {
@@ -200,10 +234,12 @@ export class BusinessLineEditPageComponent implements OnInit {
       }
       Object.assign(variable, {
         varName: result['varName'],
-        varPath: result['varPath'],
-        varType: result['varType'],
-        varDataType: result['varDataType'],
-        varValue: result['varValue'],
+        varPath: text ? variable.varPath : result['varPath'],
+        varType: text ? variable.varType : result['varType'],
+        varDataType: text ? variable.varDataType : result['varDataType'],
+        varValue: text ? result['varValue'] : variable.varValue,
+        format: text ? variable.format : String(result['format'] ?? '').trim(),
+        example: text ? variable.example : String(result['example'] ?? '').trim(),
       });
       this.touch();
     });
@@ -269,6 +305,40 @@ export class BusinessLineEditPageComponent implements OnInit {
         this.markSchemaBranch(child, deleted);
       }
     }
+  }
+
+  protected addExtensionAttr(parent: PolicyVar): void {
+    const code = parent.varCode;
+    if (code !== 'pl_attr' && code !== 'io_attr') {
+      return;
+    }
+    const apiParent: LobExtensionAttributeRequest['parent'] = code === 'pl_attr' ? 'POLICY' : 'INSOBJECT';
+    this.dialog.open(ExtensionAttrDialogComponent, {
+      width: '420px',
+      data: { parent: apiParent, parentLabel: parent.varName || code },
+    }).afterClosed().subscribe((body: LobExtensionAttributeRequest | undefined) => {
+      if (!body) {
+        return;
+      }
+      const varCode = (apiParent === 'POLICY' ? 'pl_attr_' : 'io_attr_') + body.code;
+      if (this.line.mpVars.some((item) => item.varCode === varCode)) {
+        this.snack.open(`Код уже есть: ${varCode}`, 'Закрыть', { duration: 3000 });
+        return;
+      }
+      if (this.line.id == null) {
+        this.line.mpVars = [...this.line.mpVars, this.localExtensionAttr(parent, body)];
+        this.touch();
+        this.snack.open(`Добавлен параметр: ${body.varName} (${varCode})`, 'Закрыть', { duration: 2500 });
+        return;
+      }
+      this.api.createExtensionAttribute(this.line.id, body).subscribe({
+        next: (created) => {
+          this.absorbExtensionAttr(created);
+          this.snack.open(`Добавлен параметр: ${created.varName || body.varName} (${created.varCode || varCode})`, 'Закрыть', { duration: 2500 });
+        },
+        error: (error: unknown) => this.fail(error, 'Не удалось добавить параметр'),
+      });
+    });
   }
 
   protected addCover(): void {
@@ -346,31 +416,75 @@ export class BusinessLineEditPageComponent implements OnInit {
   }
 
   protected addFile(): void {
-    this.editFile(null);
+    this.api.listFileTypes().subscribe({
+      next: (types) => this.openFileDialog(null, types ?? []),
+      error: () => this.openFileDialog(null, []),
+    });
   }
 
-  protected editFile(file: LobFile | null): void {
-    this.dialog.open(FieldsDialogComponent, {
-      width: '480px',
-      data: {
-        title: 'Файл',
-        fields: [
-          { key: 'fileCode', label: 'Код' },
-          { key: 'fileName', label: 'Название' },
-        ],
-        value: file ? { ...file } : {},
+  protected editFile(file: LobFile): void {
+    this.api.listFileTypes().subscribe({
+      next: (types) => this.openFileDialog(file, types ?? []),
+      error: () => this.openFileDialog(file, []),
+    });
+  }
+
+  protected onTab(index: number): void {
+    if (index === 4) {
+      this.loadLobRules();
+    }
+  }
+
+  protected lobRulesOf(ruleType: string): ProductCelRule[] {
+    return this.lobRules
+      .filter((rule) => rule.ruleType === ruleType)
+      .sort((left, right) => (left.priority ?? 100) - (right.priority ?? 100));
+  }
+
+  protected addLobRule(ruleType: string): void {
+    if (!this.line.mpCode.trim()) {
+      this.snack.open('Сначала укажите код линии и сохраните её', 'Закрыть', { duration: 3000 });
+      return;
+    }
+    this.openLobRule({
+      ruleType,
+      priority: 100,
+      code: '',
+      name: '',
+      llmText: '',
+      message: '',
+      expression: '',
+      scopeType: 'LOB',
+      scopeCode: this.line.mpCode,
+    }, (rule) => {
+      this.lobRules = [...this.lobRules, rule];
+    });
+  }
+
+  protected editLobRule(rule: ProductCelRule): void {
+    this.openLobRule({
+      ...rule,
+      scopeType: 'LOB',
+      scopeCode: rule.scopeCode || this.line.mpCode,
+    }, (updated) => {
+      this.lobRules = this.lobRules.map((item) => item.id === updated.id ? updated : item);
+    });
+  }
+
+  protected deleteLobRule(rule: ProductCelRule): void {
+    if (rule.id == null) {
+      this.lobRules = this.lobRules.filter((item) => item !== rule);
+      return;
+    }
+    if (!confirm(`Деактивировать правило «${rule.name}» (${rule.code})?`)) {
+      return;
+    }
+    this.rules.delete(rule.id).subscribe({
+      next: () => {
+        this.lobRules = this.lobRules.filter((item) => item.id !== rule.id);
+        this.snack.open('Правило деактивировано', 'Закрыть', { duration: 2000 });
       },
-    }).afterClosed().subscribe((result) => {
-      if (!result) {
-        return;
-      }
-      const next = { fileCode: String(result['fileCode'] ?? ''), fileName: String(result['fileName'] ?? '') };
-      if (!file) {
-        this.line.mpFiles = [...this.line.mpFiles, next];
-      } else {
-        Object.assign(file, next);
-      }
-      this.touch();
+      error: (error: unknown) => this.fail(error, 'Не удалось деактивировать правило'),
     });
   }
 
@@ -407,6 +521,99 @@ export class BusinessLineEditPageComponent implements OnInit {
 
   protected back(): void {
     void this.router.navigate(['/business-lines']);
+  }
+
+  private openFileDialog(file: LobFile | null, fileTypes: { code: string; name: string }[]): void {
+    this.dialog.open(LobFileDialogComponent, {
+      width: '480px',
+      data: { file, fileTypes },
+    }).afterClosed().subscribe((result: LobFile | undefined) => {
+      if (!result) {
+        return;
+      }
+      const fileCode = result.fileCode.toLowerCase();
+      const duplicate = this.line.mpFiles.some((item) => item !== file && item.fileCode.toLowerCase() === fileCode);
+      if (duplicate) {
+        this.snack.open('Код файла должен быть уникальным', 'Закрыть', { duration: 2500 });
+        return;
+      }
+      if (!file) {
+        this.line.mpFiles = [...this.line.mpFiles, { fileCode, fileName: result.fileName }];
+      } else {
+        file.fileName = result.fileName;
+      }
+      this.touch();
+    });
+  }
+
+  private openLobRule(rule: ProductCelRule, apply: (rule: ProductCelRule) => void): void {
+    this.dialog.open(ProductRuleDialogComponent, {
+      width: '640px',
+      data: {
+        rule,
+        productCode: this.line.mpCode,
+        versionNo: 0,
+      },
+    }).afterClosed().subscribe((saved: ProductCelRule | undefined) => {
+      if (saved) {
+        apply(saved);
+      }
+    });
+  }
+
+  private loadLobRules(): void {
+    const code = this.line.mpCode.trim();
+    if (!code) {
+      this.lobRules = [];
+      return;
+    }
+    this.rulesLoading.set(true);
+    this.rules.list({ scopeType: 'LOB', scopeCode: code }).subscribe({
+      next: (items) => {
+        this.lobRules = items ?? [];
+        this.rulesLoading.set(false);
+      },
+      error: (error: unknown) => {
+        this.lobRules = [];
+        this.rulesLoading.set(false);
+        this.fail(error, 'Не удалось загрузить правила');
+      },
+    });
+  }
+
+  private localExtensionAttr(parent: PolicyVar, body: LobExtensionAttributeRequest): LobVar {
+    const policy = body.parent === 'POLICY';
+    return {
+      id: -Math.abs(Date.now() % 1_000_000_000),
+      parent_id: parent.id,
+      varCode: (policy ? 'pl_attr_' : 'io_attr_') + body.code,
+      varName: body.varName,
+      varType: 'IN',
+      varPath: (policy ? 'attributes.' : 'insuredObjects[0].attributes.') + body.code,
+      varDataType: body.varDataType,
+      varValue: '',
+      varNr: 0,
+      varList: body.varList ?? undefined,
+      format: body.format ?? undefined,
+      example: body.example ?? undefined,
+      isSystem: false,
+      isDeleted: false,
+    };
+  }
+
+  private absorbExtensionAttr(created: LobVar): void {
+    const row: LobVar = {
+      ...created,
+      id: created.id != null ? Number(created.id) : undefined,
+      parent_id: created.parent_id != null ? Number(created.parent_id) : undefined,
+      varNr: Number(created.varNr) || 0,
+      varValue: created.varValue ?? '',
+      isDeleted: false,
+    };
+    const index = this.line.mpVars.findIndex((item) => item.varCode === row.varCode);
+    this.line.mpVars = index >= 0
+      ? this.line.mpVars.map((item, i) => i === index ? { ...item, ...row } : item)
+      : [...this.line.mpVars, row];
   }
 
   private loadTemplates(): void {

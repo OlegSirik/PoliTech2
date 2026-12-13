@@ -13,7 +13,10 @@ import {
   PartnerMember,
   PartnerProduct,
   LobDocument,
+  LobExtensionAttributeRequest,
   LobSummary,
+  LobVar,
+  RefFileType,
   PolicyForm,
   PolicyVar,
   ProductSummary,
@@ -44,6 +47,14 @@ export class CatalogApiService {
 
   deleteLob(id: number): Observable<void> {
     return this.api.delete<void>(`admin/lobs/${id}`);
+  }
+
+  createExtensionAttribute(lobId: number, body: LobExtensionAttributeRequest): Observable<LobVar> {
+    return this.api.post<LobVar>(`admin/lobs/${lobId}/attributes`, body);
+  }
+
+  listFileTypes(): Observable<RefFileType[]> {
+    return this.api.get<RefFileType[]>('admin/ref-file-types');
   }
 
   lobExample(code: string): Observable<string> {

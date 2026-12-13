@@ -38,6 +38,7 @@ export class SchemaTreeComponent {
   readonly edit = output<PolicyVar>();
   readonly remove = output<PolicyVar>();
   readonly restore = output<PolicyVar>();
+  readonly addAttribute = output<PolicyVar>();
   readonly flag = output<{ variable: PolicyVar; field: 'isOptional' | 'isTarifFactor' }>();
 
   protected readonly showDeleted = signal(false);
@@ -72,6 +73,10 @@ export class SchemaTreeComponent {
 
   protected isObject(variable: PolicyVar): boolean {
     return (variable.varType ?? '').trim().toUpperCase() === 'OBJECT';
+  }
+
+  protected isExtensionContainer(variable: PolicyVar): boolean {
+    return variable.varCode === 'pl_attr' || variable.varCode === 'io_attr';
   }
 
   private toNodes(vars: PolicyVar[]): SchemaNode[] {

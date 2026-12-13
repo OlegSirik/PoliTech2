@@ -11,7 +11,7 @@
   </button>
 </pt-page-header>
 
-<mat-tab-group class="tabs">
+<mat-tab-group class="tabs" (selectedIndexChange)="onTab($event)">
   <mat-tab label="Основное">
     <div class="stack">
       <section class="panel pt-panel">
@@ -35,7 +35,8 @@
           actions="line"
           (edit)="editVar($event)"
           (remove)="hideSchemaVar($event)"
-          (restore)="restoreSchemaVar($event)">
+          (restore)="restoreSchemaVar($event)"
+          (addAttribute)="addExtensionAttr($event)">
         </pt-schema-tree>
       </section>
     </div>
@@ -81,9 +82,10 @@
   <mat-tab label="Файлы">
     <section class="panel pt-panel">
       <div class="toolbar">
-        <h2 class="section-title">Файлы</h2>
+        <h2 class="section-title">Справочник типов документов</h2>
         <button mat-flat-button class="pt-btn-accent" type="button" (click)="addFile()"><mat-icon>add</mat-icon>Добавить</button>
       </div>
+      <p class="hint">Код и название типа документа. Код используется для доступа по API.</p>
       <table>
         <thead><tr><th>Код</th><th>Название</th><th></th></tr></thead>
         <tbody>
@@ -122,6 +124,46 @@
         </tbody>
       </table>
     </section>
+  </mat-tab>
+
+  <mat-tab label="Продуктовые правила">
+    <div class="stack">
+      <section class="panel pt-panel">
+        <h2 class="section-title">Продуктовые правила</h2>
+        <p class="hint">Правила с областью LOB для кода {{ line.mpCode || '—' }}.</p>
+      </section>
+      @if (rulesLoading()) {
+        <p class="state">Загрузка правил…</p>
+      } @else if (!line.mpCode.trim()) {
+        <p class="state">Укажите код линии и сохраните её.</p>
+      } @else {
+        @for (group of celGroups; track group.ruleType) {
+          <section class="panel pt-panel">
+            <div class="toolbar">
+              <h2>{{ group.title }}</h2>
+              <button mat-flat-button class="pt-btn-accent" type="button" (click)="addLobRule(group.ruleType)"><mat-icon>add</mat-icon>Добавить</button>
+            </div>
+            <table>
+              <thead><tr><th>Приоритет</th><th>Название</th><th>Текст правила</th><th>Текст ошибки</th><th></th></tr></thead>
+              <tbody>
+                @for (rule of lobRulesOf(group.ruleType); track rule.code + '-' + $index) {
+                  <tr>
+                    <td>{{ rule.priority }}</td>
+                    <td>{{ rule.name }}</td>
+                    <td>{{ rule.llmText || '—' }}</td>
+                    <td>{{ rule.message || '—' }}</td>
+                    <td class="row-actions">
+                      <pt-action-button kind="edit" (pressed)="editLobRule(rule)" />
+                      <pt-action-button kind="delete" (pressed)="deleteLobRule(rule)" />
+                    </td>
+                  </tr>
+                } @empty { <tr><td colspan="5" class="state">Правил нет</td></tr> }
+              </tbody>
+            </table>
+          </section>
+        }
+      }
+    </div>
   </mat-tab>
 
   <mat-tab label="Тарифные таблицы">

@@ -7,11 +7,15 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 
+export type DialogOption = string | { value: string; label: string };
+
 export interface DialogField {
   key: string;
   label: string;
   kind?: 'text' | 'number' | 'checkbox' | 'textarea' | 'select';
-  options?: string[];
+  options?: DialogOption[];
+  hint?: string;
+  maxlength?: number;
 }
 
 export interface FieldsDialogData {
@@ -33,15 +37,18 @@ export interface FieldsDialogData {
           <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>{{ field.label }}</mat-label>
             @if (field.kind === 'textarea') {
-              <textarea matInput rows="3" [(ngModel)]="model[field.key]"></textarea>
+              <textarea matInput rows="3" [(ngModel)]="model[field.key]" [attr.maxlength]="field.maxlength || null"></textarea>
             } @else if (field.kind === 'select') {
               <mat-select [(ngModel)]="model[field.key]">
-                @for (option of field.options ?? []; track option) {
-                  <mat-option [value]="option">{{ option }}</mat-option>
+                @for (option of field.options ?? []; track optionValue(option)) {
+                  <mat-option [value]="optionValue(option)">{{ optionLabel(option) }}</mat-option>
                 }
               </mat-select>
             } @else {
-              <input matInput [(ngModel)]="model[field.key]" [type]="field.kind === 'number' ? 'number' : 'text'">
+              <input matInput [(ngModel)]="model[field.key]" [type]="field.kind === 'number' ? 'number' : 'text'" [attr.maxlength]="field.maxlength || null">
+            }
+            @if (field.hint) {
+              <mat-hint>{{ field.hint }}</mat-hint>
             }
           </mat-form-field>
         }
@@ -74,6 +81,14 @@ export class FieldsDialogComponent {
         this.model[field.key] = current == null ? '' : String(current);
       }
     }
+  }
+
+  protected optionValue(option: DialogOption): string {
+    return typeof option === 'string' ? option : option.value;
+  }
+
+  protected optionLabel(option: DialogOption): string {
+    return typeof option === 'string' ? option : option.label;
   }
 
   protected save(): void {

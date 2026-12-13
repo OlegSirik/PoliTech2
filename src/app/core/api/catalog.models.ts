@@ -15,6 +15,10 @@ export interface LobVar {
   varValue: string;
   varNr: number;
   varList?: string;
+  /** Маска: @email или регулярное выражение. */
+  format?: string;
+  /** Пример значения. */
+  example?: string;
   isSystem?: boolean;
   isDeleted?: boolean;
 }
@@ -28,6 +32,21 @@ export interface LobCover {
 export interface LobFile {
   fileCode: string;
   fileName: string;
+}
+
+export interface RefFileType {
+  code: string;
+  name: string;
+}
+
+export interface LobExtensionAttributeRequest {
+  parent: 'POLICY' | 'INSOBJECT';
+  code: string;
+  varName: string;
+  varDataType: 'STRING' | 'NUMBER';
+  varList?: string | null;
+  format?: string | null;
+  example?: string | null;
 }
 
 export interface LobCoefficientColumn {

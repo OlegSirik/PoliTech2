@@ -52,7 +52,7 @@ import { TariffTableDialogComponent } from './tariff-table-dialog.component';
                   @for (column of item.columns; track $index) {
                     <tr (click)="editColumn(item, column)">
                       <td>{{ column.nr }}</td>
-                      <td>{{ column.varCode }}</td>
+                      <td>{{ column.varCode }}@if (columnVarName(column)) { <span class="var-name">{{ columnVarName(column) }}</span> }</td>
                       <td>{{ column.varDataType }}</td>
                       <td>{{ column.conditionOperator }}</td>
                       <td>{{ column.sortOrder }}</td>
@@ -149,6 +149,7 @@ import { TariffTableDialogComponent } from './tariff-table-dialog.component';
       border-top: 1px solid var(--pt-color-line);
     }
     .num { text-align: right; }
+    .var-name { margin-left: 8px; color: var(--pt-color-ink-soft); }
   `,
 })
 export class TariffTablesComponent {
@@ -181,6 +182,13 @@ export class TariffTablesComponent {
 
   protected dataColumns(item: TariffTable): TariffColumn[] {
     return [...(item.columns ?? [])].sort((a, b) => Number(a.nr) - Number(b.nr));
+  }
+
+  protected columnVarName(column: TariffColumn): string {
+    const code = column.varCode;
+    const name = this.vars().find((item) => item.varCode === code)?.varName
+      || this.productVars().find((item) => item.varCode === code)?.varName;
+    return name && name !== code ? name : '';
   }
 
   protected dataHeader(column: TariffColumn): string {
