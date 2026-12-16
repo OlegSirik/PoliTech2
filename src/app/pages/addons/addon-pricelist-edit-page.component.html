@@ -65,12 +65,10 @@
         </thead>
         <tbody>
           @for (item of pricelist.addonProducts ?? []; track item.productId) {
-            <tr>
+            <tr (click)="openOptionRule(item)">
               <td>{{ item.productId }}</td>
               <td>{{ productName(item.productId) }}</td>
-              <td (click)="$event.stopPropagation()">
-                <input [ngModel]="item.preconditions" (ngModelChange)="item.preconditions = $event; touch()">
-              </td>
+              <td>{{ optionRuleLabel(item.productId) }}</td>
               <td class="row-actions">
                 <pt-action-button kind="delete" (pressed)="removeProduct(item.productId)" />
               </td>

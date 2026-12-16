@@ -8,7 +8,8 @@ export type RuleType =
   | 'PRE_QUOTE_VALIDATION'
   | 'POST_QUOTE_VALIDATION'
   | 'PRE_SAVE_VALIDATION'
-  | 'UNDERWRITING';
+  | 'UNDERWRITING'
+  | 'POLICY_OPTION';
 
 export interface Rule {
   id?: number;

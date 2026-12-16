@@ -1,4 +1,4 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
@@ -18,8 +18,16 @@ export class UpstreamService {
     return this.http.get(this.url(path), { responseType: 'blob' });
   }
 
-  post<T>(path: string, body: unknown): Observable<T> {
-    return this.http.post<T>(this.url(path), body ?? {});
+  getBlobResponse(path: string): Observable<HttpResponse<Blob>> {
+    return this.http.get(this.url(path), { responseType: 'blob', observe: 'response' });
+  }
+
+  post<T>(path: string, body: unknown, headers?: Record<string, string>): Observable<T> {
+    return this.http.post<T>(this.url(path), body ?? {}, { headers });
+  }
+
+  postResponse<T>(path: string, body: unknown, headers?: Record<string, string>): Observable<HttpResponse<T>> {
+    return this.http.post<T>(this.url(path), body ?? {}, { headers, observe: 'response' });
   }
 
   postFormData<T>(path: string, body: FormData): Observable<T> {
@@ -30,12 +38,12 @@ export class UpstreamService {
     return this.http.post(this.url(path), body ?? {}, { responseType: 'text' });
   }
 
-  put<T>(path: string, body: unknown): Observable<T> {
-    return this.http.put<T>(this.url(path), body ?? {});
+  put<T>(path: string, body: unknown, headers?: Record<string, string>): Observable<T> {
+    return this.http.put<T>(this.url(path), body ?? {}, { headers });
   }
 
-  delete<T>(path: string, body?: unknown): Observable<T> {
-    return this.http.request<T>('DELETE', this.url(path), { body });
+  delete<T>(path: string, body?: unknown, headers?: Record<string, string>): Observable<T> {
+    return this.http.request<T>('DELETE', this.url(path), { body, headers });
   }
 
   deleteText(path: string): Observable<string> {

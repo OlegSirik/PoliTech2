@@ -37,6 +37,11 @@ import { TariffTableDialogComponent } from './tariff-table-dialog.component';
             <span class="fold__code">{{ item.varCode }}</span>
             <span class="fold__actions" (click)="$event.stopPropagation()">
               <pt-action-button kind="edit" (pressed)="editTable(item)" />
+              @if (showCopyToLine()) {
+                <button mat-icon-button type="button" matTooltip="В линию бизнеса" aria-label="Копировать таблицу в линию бизнеса" [disabled]="copyingToLine()" (click)="copyToLine.emit(item)">
+                  <mat-icon>content_copy</mat-icon>
+                </button>
+              }
               <pt-action-button kind="delete" (pressed)="deleteTable(item)" />
             </span>
           </header>
@@ -84,7 +89,7 @@ import { TariffTableDialogComponent } from './tariff-table-dialog.component';
                         @for (column of dataColumns(item); track column.nr + column.varCode) {
                           <th>{{ dataHeader(column) }}</th>
                         }
-                        <th class="num">Коэффициент</th>
+                        <th class="num">Результат</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -163,6 +168,9 @@ export class TariffTablesComponent {
   readonly calculatorId = input<number | string>(0);
   readonly title = input('Тарифные таблицы');
   readonly agentOpen = input(false);
+  /** Кнопка «в линию бизнеса» только на калькуляторе. В редакторе линии она не нужна. */
+  readonly showCopyToLine = input(false);
+  readonly copyingToLine = input(false);
   readonly gridCode = input<string | null>(null);
   readonly gridRows = input<CoefficientDataRow[]>([]);
 
@@ -171,6 +179,7 @@ export class TariffTablesComponent {
   readonly agentToggle = output<void>();
   readonly saveGrid = output<void>();
   readonly rowsImported = output<CoefficientDataRow[]>();
+  readonly copyToLine = output<TariffTable>();
 
   protected open(item: TariffTable): boolean {
     return this.opened().has(item);
@@ -205,7 +214,7 @@ export class TariffTablesComponent {
 
   protected exportExcel(item: TariffTable): void {
     const columns = this.dataColumns(item);
-    const headers = [...columns.map((column) => this.dataHeader(column)), 'Коэффициент'];
+    const headers = [...columns.map((column) => this.dataHeader(column)), 'Результат'];
     const rows = this.gridRows().map((row) => [
       ...columns.map((_, index) => this.dataCell(row, index)),
       row.resultValue,

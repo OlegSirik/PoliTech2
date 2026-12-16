@@ -72,6 +72,8 @@ export interface LobDocument {
   mpName: string;
   mpPhType?: string;
   mpInsObjectType?: string;
+  /** Optimistic lock (`pt_lobs.lock_version`), уходит в заголовок If-Match. */
+  lockVersion?: number | null;
   mpVars: LobVar[];
   mpCovers: LobCover[];
   mpFiles: LobFile[];
@@ -298,6 +300,8 @@ export interface ProductCelRule {
 
 export interface ProductVersion {
   id?: number;
+  /** Optimistic lock (`pt_product_versions.lock_version`), уходит в заголовок If-Match. */
+  lockVersion?: number | null;
   lob: string;
   code: string;
   name: string;
@@ -400,6 +404,7 @@ export function normalizeLob(value: LobDocument): LobDocument {
   return {
     ...emptyLob(),
     ...value,
+    lockVersion: value.lockVersion ?? null,
     mpVars: value.mpVars ?? [],
     mpCovers: value.mpCovers ?? [],
     mpFiles: value.mpFiles ?? [],
@@ -435,6 +440,7 @@ export function normalizeProduct(value: ProductVersion): ProductVersion {
   const base = emptyProduct(value);
   return {
     ...base,
+    lockVersion: value.lockVersion ?? null,
     insCompanyId: value.insCompanyId ?? null,
     policyFormPageId: value.policyFormPageId ?? null,
     paymentTypeCode: stringList(value.paymentTypeCode),

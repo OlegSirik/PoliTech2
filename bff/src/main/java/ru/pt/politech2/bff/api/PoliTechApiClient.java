@@ -1,11 +1,14 @@
 package ru.pt.politech2.bff.api;
 
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.client.MultipartBodyBuilder;
 import org.springframework.stereotype.Component;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.multipart.MultipartFile;
@@ -55,6 +58,19 @@ public class PoliTechApiClient {
             String pathAfterTenant,
             String rawQuery,
             String jsonBody) {
+        return authorized(method, tenantCode, accessToken, tokenType, accountId, pathAfterTenant, rawQuery, jsonBody, null);
+    }
+
+    public UpstreamResponse authorized(
+            String method,
+            String tenantCode,
+            String accessToken,
+            String tokenType,
+            String accountId,
+            String pathAfterTenant,
+            String rawQuery,
+            String jsonBody,
+            String ifMatch) {
         String auth = (tokenType == null || tokenType.isBlank() ? "Bearer" : tokenType) + " " + accessToken;
         URI uri = UriComponentsBuilder.fromUriString(baseUrl)
                 .path("/api/v1/{tenant}/")
@@ -72,6 +88,9 @@ public class PoliTechApiClient {
                 .header("Authorization", auth);
         if (accountId != null && !accountId.isBlank()) {
             spec = spec.header("X-Account-Id", accountId);
+        }
+        if (ifMatch != null && !ifMatch.isBlank()) {
+            spec = spec.header(HttpHeaders.IF_MATCH, ifMatch);
         }
         RestClient.RequestHeadersSpec<?> ready = spec;
         if (jsonBody != null) {
@@ -116,20 +135,23 @@ public class PoliTechApiClient {
                 return filename;
             }
         };
-        MultipartBodyBuilder builder = new MultipartBodyBuilder();
         MediaType partType = file.getContentType() == null || file.getContentType().isBlank()
                 ? MediaType.APPLICATION_OCTET_STREAM
                 : MediaType.parseMediaType(file.getContentType());
-        builder.part(partName, resource).filename(filename).contentType(partType);
+        HttpHeaders partHeaders = new HttpHeaders();
+        partHeaders.setContentType(partType);
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+        body.add(partName, new HttpEntity<>(resource, partHeaders));
 
         RestClient.RequestBodySpec spec = restClient.method(HttpMethod.valueOf(method))
                 .uri(uri)
                 .accept(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.MULTIPART_FORM_DATA)
                 .header("Authorization", auth);
         if (accountId != null && !accountId.isBlank()) {
             spec = spec.header("X-Account-Id", accountId);
         }
-        return exchange(spec.body(builder.build()));
+        return exchange(spec.body(body));
     }
 
     public UpstreamBinary authorizedBinary(
@@ -163,23 +185,33 @@ public class PoliTechApiClient {
                     entity.getStatusCode().value(),
                     entity.getBody(),
                     entity.getHeaders().getContentType(),
-                    true);
+                    true,
+                    entity.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION));
         } catch (RestClientResponseException ex) {
+            String disposition = ex.getResponseHeaders() == null
+                    ? null
+                    : ex.getResponseHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION);
             return new UpstreamBinary(
                     ex.getStatusCode().value(),
                     ex.getResponseBodyAsByteArray(),
                     MediaType.APPLICATION_JSON,
-                    false);
+                    false,
+                    disposition);
         }
     }
 
     private UpstreamResponse exchange(RestClient.RequestHeadersSpec<?> spec) {
         try {
             ResponseEntity<String> entity = spec.retrieve().toEntity(String.class);
-            return new UpstreamResponse(entity.getStatusCode().value(), entity.getBody(), true);
+            return new UpstreamResponse(entity.getStatusCode().value(), entity.getBody(), true, etag(entity));
         } catch (RestClientResponseException ex) {
-            return new UpstreamResponse(ex.getStatusCode().value(), ex.getResponseBodyAsString(), false);
+            String etag = ex.getResponseHeaders() == null ? null : ex.getResponseHeaders().getFirst(HttpHeaders.ETAG);
+            return new UpstreamResponse(ex.getStatusCode().value(), ex.getResponseBodyAsString(), false, etag);
         }
+    }
+
+    private static String etag(ResponseEntity<?> entity) {
+        return entity.getHeaders().getFirst(HttpHeaders.ETAG);
     }
 
     private static String trimTrailingSlash(String url) {
@@ -189,9 +221,16 @@ public class PoliTechApiClient {
         return url.replaceAll("/+$", "");
     }
 
-    public record UpstreamResponse(int status, String body, boolean success) {
+    public record UpstreamResponse(int status, String body, boolean success, String etag) {
+        public UpstreamResponse(int status, String body, boolean success) {
+            this(status, body, success, null);
+        }
     }
 
-    public record UpstreamBinary(int status, byte[] body, MediaType contentType, boolean success) {
+    public record UpstreamBinary(
+            int status, byte[] body, MediaType contentType, boolean success, String contentDisposition) {
+        public UpstreamBinary(int status, byte[] body, MediaType contentType, boolean success) {
+            this(status, body, contentType, success, null);
+        }
     }
 }

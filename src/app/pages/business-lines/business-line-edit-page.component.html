@@ -167,28 +167,30 @@
   </mat-tab>
 
   <mat-tab label="Тарифные таблицы">
-    <pt-tariff-tables [tables]="line.mpCoefficients" [vars]="line.mpVars" (changed)="onTariffTables($event)" />
+    <div class="stack">
+      @if (tablesAgentOpen()) {
+        <pt-llm-prompt
+          [text]="coefficientPrompt"
+          [busy]="asking()"
+          placeholder="Опишите тарифные таблицы: колонки условий и значения коэффициента"
+          (textChange)="coefficientPrompt = $event"
+          (run)="askCoefficients()"
+          (close)="tablesAgentOpen.set(false)" />
+      }
+      <pt-tariff-tables
+        [tables]="line.mpCoefficients"
+        [vars]="line.mpVars"
+        [agentOpen]="tablesAgentOpen()"
+        (changed)="onTariffTables($event)"
+        (agentToggle)="tablesAgentOpen.set(!tablesAgentOpen())" />
+    </div>
   </mat-tab>
 
   <mat-tab label="Шаблоны формул">
-    <section class="panel pt-panel">
-      <h2 class="section-title">Шаблоны формул</h2>
-      <p class="hint">Шаблон создаётся из сохранённого калькулятора пакета. Здесь его можно переименовать или удалить.</p>
-      <table>
-        <thead><tr><th>Название</th><th>Строки</th><th></th></tr></thead>
-        <tbody>
-          @for (item of templates; track item.calculatorId) {
-            <tr>
-              <td>{{ item.calculatorName || item.calculatorId }}</td>
-              <td>{{ item.lines?.length || 0 }}</td>
-              <td>
-                <button mat-stroked-button type="button" (click)="renameTemplate(item)">Имя</button>
-                <button mat-icon-button type="button" class="danger" (click)="deleteTemplate(item)"><mat-icon>delete</mat-icon></button>
-              </td>
-            </tr>
-          } @empty { <tr><td colspan="3" class="state">Шаблонов нет</td></tr> }
-        </tbody>
-      </table>
-    </section>
+    <pt-formula-templates
+      [templates]="templates"
+      [lobCode]="line.mpCode"
+      (rename)="renameTemplate($event)"
+      (remove)="deleteTemplate($event)" />
   </mat-tab>
 </mat-tab-group>

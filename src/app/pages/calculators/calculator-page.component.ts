@@ -8,7 +8,6 @@ import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
-import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
@@ -21,10 +20,12 @@ import {
   CalculatorTemplate,
   CalculatorVar,
   CoefficientDataRow,
+  LobCoefficient,
   PolicyVar,
   FormulaLine,
   emptyCalculator,
   normalizeCalculator,
+  normalizeLob,
 } from '../../core/api/catalog.models';
 import { downloadJson, pickJsonFile } from '../../core/api/json-file';
 import { ActionButtonComponent } from '../../shared/ui/action-button/action-button.component';
@@ -34,6 +35,7 @@ import { TariffTablesComponent } from '../../shared/ui/tariff-tables/tariff-tabl
 import { TariffTable } from '../../shared/ui/tariff-tables/tariff-table.model';
 import { FieldsDialogComponent } from '../../shared/ui/fields-dialog/fields-dialog.component';
 import { LineDialogComponent } from './line-dialog.component';
+import { TemplateNameDialogComponent } from '../business-lines/template-name-dialog.component';
 
 @Component({
   selector: 'pt-calculator-page',
@@ -45,7 +47,6 @@ import { LineDialogComponent } from './line-dialog.component';
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
-    MatSelectModule,
     MatSnackBarModule,
     MatTabsModule,
     MatTooltipModule,
@@ -83,6 +84,21 @@ import { LineDialogComponent } from './line-dialog.component';
     .tariff-line__nr { color: var(--pt-color-ink-soft); font-variant-numeric: tabular-nums; }
     .tariff-line span:nth-child(2) { min-width: 0; white-space: pre-wrap; }
     .tariff-line__actions { display: flex; align-items: center; }
+    .template-card__head {
+      display: flex;
+      align-items: center;
+      gap: var(--pt-space-3);
+    }
+    .template-card__head h2 {
+      margin: 0;
+      font-size: var(--pt-font-lg);
+      font-weight: var(--pt-weight-semibold);
+      line-height: var(--pt-line-tight);
+    }
+    .template-card__choose { margin-left: auto; }
+    .template-card__lines { display: grid; gap: var(--pt-space-1); }
+    .template-card__lines p { margin: 0; white-space: pre-wrap; word-break: break-word; }
+    .template-card__actions { display: flex; justify-content: flex-end; }
   `,
 })
 export class CalculatorPageComponent implements OnInit {
@@ -97,12 +113,14 @@ export class CalculatorPageComponent implements OnInit {
   protected readonly tablesAgentOpen = signal(false);
   protected readonly showNames = signal(true);
   protected readonly missing = signal(false);
+  protected readonly creating = signal(false);
+  protected readonly templatesLoading = signal(false);
   protected readonly saving = signal(false);
   protected readonly dirty = signal(false);
   protected readonly asking = signal(false);
+  protected readonly copyingToLine = signal(false);
   protected calc: CalculatorDocument = emptyCalculator('', '', '');
   protected templates: CalculatorTemplate[] = [];
-  protected templateId: number | null = null;
   protected formulaIndex = 0;
   protected dataRows: CoefficientDataRow[] = [];
   private selectedCoefficient: CalculatorCoefficient | null = null;
@@ -246,13 +264,62 @@ export class CalculatorPageComponent implements OnInit {
   }
 
   protected create(templateId?: number | null): void {
+    if (this.creating()) {
+      return;
+    }
+    this.creating.set(true);
     this.api.createCalculator(this.calc.productId, this.calc.versionNo, this.calc.packageNo, templateId).subscribe({
       next: (value) => {
         this.calc = normalizeCalculator({ ...this.calc, ...value });
         this.missing.set(false);
+        this.creating.set(false);
         this.snack.open('Калькулятор создан', 'Закрыть', { duration: 2000 });
       },
-      error: (error: unknown) => this.snack.open(bffErrorMessage(error, 'Не удалось создать калькулятор'), 'Закрыть', { duration: 3500 }),
+      error: (error: unknown) => {
+        this.creating.set(false);
+        this.snack.open(bffErrorMessage(error, 'Не удалось создать калькулятор'), 'Закрыть', { duration: 3500 });
+      },
+    });
+  }
+
+  protected templateLines(template: CalculatorTemplate): { lineNr: number; text: string }[] {
+    return [...(template.lines ?? [])]
+      .map((line) => ({ lineNr: Number(line.lineNr ?? 0), text: line.text ?? '' }))
+      .sort((a, b) => a.lineNr - b.lineNr);
+  }
+
+  protected renameTemplate(template: CalculatorTemplate): void {
+    if (template.calculatorId == null || this.creating()) {
+      return;
+    }
+    this.dialog.open(TemplateNameDialogComponent, {
+      width: '420px',
+      data: { templateName: template.calculatorName ?? '' },
+    }).afterClosed().subscribe((name: string | undefined) => {
+      const next = name?.trim();
+      if (!next || next === (template.calculatorName ?? '') || template.calculatorId == null) {
+        return;
+      }
+      this.api.renameTemplate(template.calculatorId, next).subscribe({
+        next: () => {
+          this.snack.open('Имя шаблона обновлено', 'Закрыть', { duration: 2000 });
+          this.loadTemplates();
+        },
+        error: (error: unknown) => this.snack.open(bffErrorMessage(error, 'Не удалось переименовать шаблон'), 'Закрыть', { duration: 3500 }),
+      });
+    });
+  }
+
+  protected deleteTemplate(template: CalculatorTemplate): void {
+    if (template.calculatorId == null || this.creating()) {
+      return;
+    }
+    this.api.deleteTemplate(template.calculatorId).subscribe({
+      next: () => {
+        this.templates = this.templates.filter((item) => item.calculatorId !== template.calculatorId);
+        this.snack.open('Шаблон удалён', 'Закрыть', { duration: 2000 });
+      },
+      error: (error: unknown) => this.snack.open(bffErrorMessage(error, 'Не удалось удалить шаблон'), 'Закрыть', { duration: 3500 }),
     });
   }
 
@@ -451,17 +518,88 @@ export class CalculatorPageComponent implements OnInit {
     });
   }
 
+  /** Копирует определение одной таблицы в mpCoefficients линии бизнеса продукта. Сетка остаётся у калькулятора. */
+  protected copyTableToLine(table: TariffTable): void {
+    if (!this.lob) {
+      this.snack.open('У продукта нет линии бизнеса', 'Закрыть', { duration: 3000 });
+      return;
+    }
+    this.writeTableToLine(table);
+  }
+
+  private writeTableToLine(table: CalculatorCoefficient): void {
+    const code = (table.varCode ?? '').trim();
+    if (!code) {
+      this.snack.open('У таблицы нет кода', 'Закрыть', { duration: 2500 });
+      return;
+    }
+    this.copyingToLine.set(true);
+    this.api.lob(this.lob).subscribe({
+      next: (line) => {
+        const doc = normalizeLob(line);
+        if (doc.id == null) {
+          this.copyingToLine.set(false);
+          this.snack.open('Линия бизнеса не найдена', 'Закрыть', { duration: 3000 });
+          return;
+        }
+        const copy = this.toLobCoefficient(table);
+        const exists = doc.mpCoefficients.some((item) => item.varCode === copy.varCode);
+        if (exists && !confirm(`Таблица «${copy.varName || copy.varCode}» уже есть в линии бизнеса. Заменить?`)) {
+          this.copyingToLine.set(false);
+          return;
+        }
+        doc.mpCoefficients = exists
+          ? doc.mpCoefficients.map((item) => item.varCode === copy.varCode ? copy : item)
+          : [...doc.mpCoefficients, copy];
+        this.api.updateLob(doc.id, doc).subscribe({
+          next: () => {
+            this.copyingToLine.set(false);
+            this.snack.open(`Таблица ${copy.varCode} скопирована в линию бизнеса`, 'Закрыть', { duration: 2500 });
+          },
+          error: (error: unknown) => {
+            this.copyingToLine.set(false);
+            this.snack.open(bffErrorMessage(error, 'Не удалось скопировать таблицу'), 'Закрыть', { duration: 3500 });
+          },
+        });
+      },
+      error: (error: unknown) => {
+        this.copyingToLine.set(false);
+        this.snack.open(bffErrorMessage(error, 'Не удалось загрузить линию бизнеса'), 'Закрыть', { duration: 3500 });
+      },
+    });
+  }
+
+  private toLobCoefficient(table: CalculatorCoefficient): LobCoefficient {
+    return {
+      varCode: table.varCode.trim(),
+      varName: (table.varName ?? '').trim(),
+      altVarCode: table.altVarCode ?? '',
+      altVarValue: table.altVarValue ?? null,
+      errorTextIfNotFound: table.errorTextIfNotFound ?? '',
+      columns: (table.columns ?? []).map((column) => ({ ...column })),
+    };
+  }
+
   protected productRoute(): string {
     return `/products/${this.calc.productId}/versions/${this.calc.versionNo}`;
   }
 
   private loadTemplates(): void {
     if (!this.lob) {
+      this.templates = [];
+      this.templatesLoading.set(false);
       return;
     }
+    this.templatesLoading.set(true);
     this.api.templates(this.lob).subscribe({
-      next: (items) => { this.templates = items ?? []; },
-      error: () => { this.templates = []; },
+      next: (items) => {
+        this.templates = items ?? [];
+        this.templatesLoading.set(false);
+      },
+      error: () => {
+        this.templates = [];
+        this.templatesLoading.set(false);
+      },
     });
   }
 }

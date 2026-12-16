@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
+import { HttpResponse } from '@angular/common/http';
 import {
   CalculatorDocument,
   CalculatorTemplate,
@@ -42,15 +43,26 @@ export class CatalogApiService {
   }
 
   updateLob(id: number, body: LobDocument): Observable<LobDocument> {
-    return this.api.put<LobDocument>(`admin/lobs/${id}`, body);
+    return this.api.put<LobDocument>(`admin/lobs/${id}`, body, ifMatchHeader(body.lockVersion));
   }
 
   deleteLob(id: number): Observable<void> {
     return this.api.delete<void>(`admin/lobs/${id}`);
   }
 
-  createExtensionAttribute(lobId: number, body: LobExtensionAttributeRequest): Observable<LobVar> {
-    return this.api.post<LobVar>(`admin/lobs/${lobId}/attributes`, body);
+  createExtensionAttribute(
+    lobId: number,
+    body: LobExtensionAttributeRequest,
+    lockVersion: number | null | undefined,
+  ): Observable<{ variable: LobVar; lockVersion: number | null }> {
+    return this.api.postResponse<LobVar>(
+      `admin/lobs/${lobId}/attributes`,
+      body,
+      ifMatchHeader(lockVersion),
+    ).pipe(map((response: HttpResponse<LobVar>) => ({
+      variable: response.body as LobVar,
+      lockVersion: lockFromEtag(response.headers.get('ETag')),
+    })));
   }
 
   listFileTypes(): Observable<RefFileType[]> {
@@ -82,19 +94,37 @@ export class CatalogApiService {
   }
 
   updateProduct(id: number, versionNo: number, body: ProductVersion): Observable<ProductVersion> {
-    return this.api.put<ProductVersion>(`admin/products/${id}/versions/${versionNo}`, body);
-  }
-
-  updateProductVar(id: number, versionNo: number, varCode: string, body: PolicyVar): Observable<ProductVersion> {
     return this.api.put<ProductVersion>(
-      `admin/products/${id}/versions/${versionNo}/vars/${encodeURIComponent(varCode)}`,
+      `admin/products/${id}/versions/${versionNo}`,
       body,
+      ifMatchHeader(body.lockVersion),
     );
   }
 
-  deleteProductVar(id: number, versionNo: number, varCode: string): Observable<ProductVersion> {
+  updateProductVar(
+    id: number,
+    versionNo: number,
+    varCode: string,
+    body: PolicyVar,
+    lockVersion?: number | null,
+  ): Observable<ProductVersion> {
+    return this.api.put<ProductVersion>(
+      `admin/products/${id}/versions/${versionNo}/vars/${encodeURIComponent(varCode)}`,
+      body,
+      ifMatchHeader(lockVersion),
+    );
+  }
+
+  deleteProductVar(
+    id: number,
+    versionNo: number,
+    varCode: string,
+    lockVersion?: number | null,
+  ): Observable<ProductVersion> {
     return this.api.delete<ProductVersion>(
       `admin/products/${id}/versions/${versionNo}/vars/${encodeURIComponent(varCode)}`,
+      undefined,
+      ifMatchHeader(lockVersion),
     );
   }
 
@@ -102,12 +132,20 @@ export class CatalogApiService {
     return this.api.delete<void>(`admin/products/${id}`);
   }
 
-  deleteProductVersion(id: number, versionNo: number): Observable<void> {
-    return this.api.delete<void>(`admin/products/${id}/versions/${versionNo}`);
+  deleteProductVersion(id: number, versionNo: number, lockVersion?: number | null): Observable<void> {
+    return this.api.delete<void>(
+      `admin/products/${id}/versions/${versionNo}`,
+      undefined,
+      ifMatchHeader(lockVersion),
+    );
   }
 
-  publishProduct(id: number, versionNo: number): Observable<ProductVersion> {
-    return this.api.post<ProductVersion>(`admin/products/${id}/versions/${versionNo}/cmd/publish`, {});
+  publishProduct(id: number, versionNo: number, lockVersion?: number | null): Observable<ProductVersion> {
+    return this.api.post<ProductVersion>(
+      `admin/products/${id}/versions/${versionNo}/cmd/publish`,
+      {},
+      ifMatchHeader(lockVersion),
+    );
   }
 
   createProductVersion(id: number, versionNo: number): Observable<ProductVersion> {
@@ -327,4 +365,31 @@ export class CatalogApiService {
     form.append('file', file);
     return this.api.postFormData<{ id: string | number }>('admin/files', form);
   }
+
+  downloadFile(fileId: number | string): Observable<{ blob: Blob; filename: string }> {
+    return this.api.getBlobResponse(`admin/files/${encodeURIComponent(String(fileId))}`).pipe(
+      map((response) => {
+        let filename = 'download';
+        const header = response.headers.get('Content-Disposition');
+        const match = header?.match(/filename="?([^"]+)"?/);
+        if (match?.[1]) {
+          filename = match[1];
+        }
+        return { blob: response.body ?? new Blob(), filename };
+      }),
+    );
+  }
+}
+
+function ifMatchHeader(lockVersion: number | null | undefined): Record<string, string> {
+  const version = lockVersion == null || !Number.isFinite(Number(lockVersion)) ? 0 : Number(lockVersion);
+  return { 'If-Match': `"${version}"` };
+}
+
+function lockFromEtag(etag: string | null): number | null {
+  if (!etag) {
+    return null;
+  }
+  const match = etag.match(/(\d+)/);
+  return match ? Number(match[1]) : null;
 }

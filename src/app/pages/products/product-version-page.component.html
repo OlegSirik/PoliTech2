@@ -358,7 +358,11 @@
                       <td>{{ file.fileNr ?? 1 }}</td>
                       <td>{{ file.fileName }}</td>
                       <td>{{ fileRenderLabel(file) }}</td>
-                      <td class="row-actions"><button mat-icon-button type="button" class="danger" [disabled]="locked" (click)="deleteFile(pkg, file)"><mat-icon>delete</mat-icon></button></td>
+                      <td class="row-actions">
+                        <button mat-icon-button type="button" matTooltip="Заменить файл" [disabled]="locked" (click)="uploadPackageFile(file)"><mat-icon>upload</mat-icon></button>
+                        <button mat-icon-button type="button" matTooltip="Скачать файл" (click)="downloadPackageFile(file)"><mat-icon>download</mat-icon></button>
+                        <button mat-icon-button type="button" class="danger" [disabled]="locked" (click)="deleteFile(pkg, file)"><mat-icon>delete</mat-icon></button>
+                      </td>
                     </tr>
                   } @empty {
                     <tr><td colspan="5" class="state">Файлов нет</td></tr>

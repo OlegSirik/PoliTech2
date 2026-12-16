@@ -34,25 +34,23 @@ import { LlmPromptComponent } from '../../shared/ui/llm-prompt/llm-prompt.compon
 import { TariffTablesComponent } from '../../shared/ui/tariff-tables/tariff-tables.component';
 import { TariffTable } from '../../shared/ui/tariff-tables/tariff-table.model';
 import { ExtensionAttrDialogComponent } from './extension-attr-dialog.component';
+import { FormulaTemplatesComponent } from './formula-templates.component';
 import { LobFileDialogComponent } from './lob-file-dialog.component';
+import { TemplateNameDialogComponent } from './template-name-dialog.component';
 
-const VAR_TYPE_OPTIONS = [
-  { value: 'IN', label: 'IN' },
-  { value: 'VAR', label: 'VAR' },
-  { value: 'CONST', label: 'OUT' },
-];
+const VAR_TYPE_OPTIONS = ['IN', 'VAR', 'CONST'];
 const VAR_DATA_TYPES = ['STRING', 'NUMBER', 'OBJECT'];
 
-function schemaFields(withCode: boolean): DialogField[] {
+function schemaFields(withCode: boolean, lockTypes = false): DialogField[] {
   const fields: DialogField[] = [];
   if (withCode) {
     fields.push({ key: 'varCode', label: 'Код' });
   }
   fields.push(
     { key: 'varName', label: 'Название' },
-    { key: 'varPath', label: 'Путь' },
-    { key: 'varType', label: 'Тип', kind: 'select', options: VAR_TYPE_OPTIONS },
-    { key: 'varDataType', label: 'Тип данных', kind: 'select', options: VAR_DATA_TYPES },
+    { key: 'varPath', label: 'Путь', disabled: lockTypes },
+    { key: 'varType', label: 'Тип', kind: 'select', options: VAR_TYPE_OPTIONS, disabled: lockTypes },
+    { key: 'varDataType', label: 'Тип данных', kind: 'select', options: VAR_DATA_TYPES, disabled: lockTypes },
     { key: 'format', label: 'Формат', hint: '@email или регулярное выражение', maxlength: 100 },
     { key: 'example', label: 'Пример', maxlength: 100 },
   );
@@ -75,6 +73,7 @@ function schemaFields(withCode: boolean): DialogField[] {
     ActionButtonComponent,
     LlmPromptComponent,
     TariffTablesComponent,
+    FormulaTemplatesComponent,
   ],
   templateUrl: './business-line-edit-page.component.html',
   styleUrl: '../catalog/sheet.scss',
@@ -92,8 +91,10 @@ export class BusinessLineEditPageComponent implements OnInit {
   protected readonly dirty = signal(false);
   protected readonly asking = signal(false);
   protected readonly agentOpen = signal(false);
+  protected readonly tablesAgentOpen = signal(false);
   protected line: LobDocument = emptyLob();
   protected coverPrompt = '';
+  protected coefficientPrompt = '';
   protected templates: CalculatorTemplate[] = [];
   protected lobRules: ProductCelRule[] = [];
   protected readonly rulesLoading = signal(false);
@@ -220,7 +221,7 @@ export class BusinessLineEditPageComponent implements OnInit {
           { key: 'varName', label: 'Название' },
           { key: 'varValue', label: 'Шаблон текста', kind: 'textarea' as const },
         ]
-      : schemaFields(false);
+      : schemaFields(false, true);
     this.dialog.open(FieldsDialogComponent, {
       width: '520px',
       data: {
@@ -234,9 +235,9 @@ export class BusinessLineEditPageComponent implements OnInit {
       }
       Object.assign(variable, {
         varName: result['varName'],
-        varPath: text ? variable.varPath : result['varPath'],
-        varType: text ? variable.varType : result['varType'],
-        varDataType: text ? variable.varDataType : result['varDataType'],
+        varPath: variable.varPath,
+        varType: variable.varType,
+        varDataType: variable.varDataType,
         varValue: text ? result['varValue'] : variable.varValue,
         format: text ? variable.format : String(result['format'] ?? '').trim(),
         example: text ? variable.example : String(result['example'] ?? '').trim(),
@@ -331,10 +332,13 @@ export class BusinessLineEditPageComponent implements OnInit {
         this.snack.open(`Добавлен параметр: ${body.varName} (${varCode})`, 'Закрыть', { duration: 2500 });
         return;
       }
-      this.api.createExtensionAttribute(this.line.id, body).subscribe({
+      this.api.createExtensionAttribute(this.line.id, body, this.line.lockVersion).subscribe({
         next: (created) => {
-          this.absorbExtensionAttr(created);
-          this.snack.open(`Добавлен параметр: ${created.varName || body.varName} (${created.varCode || varCode})`, 'Закрыть', { duration: 2500 });
+          if (created.lockVersion != null) {
+            this.line.lockVersion = created.lockVersion;
+          }
+          this.absorbExtensionAttr(created.variable);
+          this.snack.open(`Добавлен параметр: ${created.variable.varName || body.varName} (${created.variable.varCode || varCode})`, 'Закрыть', { duration: 2500 });
         },
         error: (error: unknown) => this.fail(error, 'Не удалось добавить параметр'),
       });
@@ -381,6 +385,15 @@ export class BusinessLineEditPageComponent implements OnInit {
   protected deleteCover(cover: LobCover): void {
     this.line.mpCovers = this.line.mpCovers.filter((item) => item !== cover);
     this.touch();
+  }
+
+  protected askCoefficients(): void {
+    const text = this.coefficientPrompt.trim();
+    if (!text) {
+      this.snack.open('Опишите тарифные таблицы', 'Закрыть', { duration: 2500 });
+      return;
+    }
+    this.snack.open('Агент линии бизнеса собирает покрытия и правила. Тарифные таблицы задаются здесь вручную.', 'Закрыть', { duration: 4000 });
   }
 
   protected askCovers(): void {
@@ -499,13 +512,21 @@ export class BusinessLineEditPageComponent implements OnInit {
   }
 
   protected renameTemplate(template: CalculatorTemplate): void {
-    const name = prompt('Название шаблона', template.calculatorName ?? '');
-    if (!name || template.calculatorId == null) {
+    if (template.calculatorId == null) {
       return;
     }
-    this.api.renameTemplate(template.calculatorId, name).subscribe({
-      next: () => this.loadTemplates(),
-      error: (error: unknown) => this.fail(error, 'Не удалось переименовать шаблон'),
+    this.dialog.open(TemplateNameDialogComponent, {
+      width: '420px',
+      data: { templateName: template.calculatorName ?? '' },
+    }).afterClosed().subscribe((name: string | undefined) => {
+      const next = name?.trim();
+      if (!next || next === (template.calculatorName ?? '')) {
+        return;
+      }
+      this.api.renameTemplate(template.calculatorId!, next).subscribe({
+        next: () => this.loadTemplates(),
+        error: (error: unknown) => this.fail(error, 'Не удалось переименовать шаблон'),
+      });
     });
   }
 

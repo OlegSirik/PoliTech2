@@ -22,8 +22,7 @@ import { ActionButtonComponent } from '../../shared/ui/action-button/action-butt
               <button mat-icon-button type="button" [attr.aria-label]="open(item) ? 'Свернуть' : 'Развернуть'" (click)="$event.stopPropagation(); toggle(item)">
                 <mat-icon>{{ open(item) ? 'expand_less' : 'expand_more' }}</mat-icon>
               </button>
-              <span class="fold__name">{{ item.calculatorName || 'Без названия' }}</span>
-              <span class="fold__code">{{ item.calculatorId }}</span>
+              <span class="fold__name">{{ item.calculatorId }} - {{ item.calculatorName || 'Без названия' }}</span>
               <span class="fold__actions" (click)="$event.stopPropagation()">
                 <pt-action-button kind="edit" (pressed)="rename.emit(item)" />
                 <pt-action-button kind="delete" (pressed)="remove.emit(item)" />
@@ -31,17 +30,9 @@ import { ActionButtonComponent } from '../../shared/ui/action-button/action-butt
             </header>
             @if (open(item)) {
               <div class="fold__body">
-                <table>
-                  <thead><tr><th class="nr">№</th><th>Строка формулы</th></tr></thead>
-                  <tbody>
-                    @for (line of lines(item); track $index) {
-                      <tr>
-                        <td class="nr">{{ line.lineNr }}</td>
-                        <td class="text">{{ line.text }}</td>
-                      </tr>
-                    } @empty { <tr><td colspan="2" class="state">Строк нет</td></tr> }
-                  </tbody>
-                </table>
+                @for (line of lines(item); track $index) {
+                  <p class="formula">{{ line.lineNr }}. {{ line.text }}</p>
+                } @empty { <p class="state">Строк нет</p> }
               </div>
             }
           </article>
@@ -60,26 +51,20 @@ import { ActionButtonComponent } from '../../shared/ui/action-button/action-butt
     }
     .panel { padding: var(--pt-space-4); display: grid; gap: var(--pt-space-3); }
     .fold__head {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr) auto auto;
+      display: flex;
       align-items: center;
       gap: var(--pt-space-2);
       cursor: pointer;
     }
     .fold__name { font-weight: var(--pt-weight-semibold); }
-    .fold__code { color: var(--pt-color-ink-soft); font-size: var(--pt-font-sm); text-align: right; }
-    .fold__actions { display: flex; align-items: center; }
+    .fold__actions { margin-left: auto; display: flex; align-items: center; }
     .fold__body {
       display: grid;
-      gap: var(--pt-space-3);
+      gap: var(--pt-space-2);
       padding-top: var(--pt-space-3);
       border-top: 1px solid var(--pt-color-line);
     }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { padding: 8px 12px; border-bottom: 1px solid var(--pt-color-line); text-align: left; vertical-align: top; }
-    th { font-size: var(--pt-font-xs); letter-spacing: 0.04em; text-transform: uppercase; color: var(--pt-color-ink-soft); }
-    .nr { width: 1%; white-space: nowrap; }
-    .text { font-family: var(--pt-font-mono, monospace); white-space: pre-wrap; word-break: break-word; }
+    .formula { margin: 0; white-space: pre-wrap; word-break: break-word; }
     .state { margin: 0; color: var(--pt-color-ink-soft); }
   `,
 })

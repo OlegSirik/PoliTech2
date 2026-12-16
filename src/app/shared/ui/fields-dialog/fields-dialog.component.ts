@@ -16,6 +16,7 @@ export interface DialogField {
   options?: DialogOption[];
   hint?: string;
   maxlength?: number;
+  disabled?: boolean;
 }
 
 export interface FieldsDialogData {
@@ -37,15 +38,15 @@ export interface FieldsDialogData {
           <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>{{ field.label }}</mat-label>
             @if (field.kind === 'textarea') {
-              <textarea matInput rows="3" [(ngModel)]="model[field.key]" [attr.maxlength]="field.maxlength || null"></textarea>
+              <textarea matInput rows="3" [(ngModel)]="model[field.key]" [attr.maxlength]="field.maxlength || null" [readonly]="field.disabled"></textarea>
             } @else if (field.kind === 'select') {
-              <mat-select [(ngModel)]="model[field.key]">
+              <mat-select [(ngModel)]="model[field.key]" [disabled]="field.disabled === true">
                 @for (option of field.options ?? []; track optionValue(option)) {
                   <mat-option [value]="optionValue(option)">{{ optionLabel(option) }}</mat-option>
                 }
               </mat-select>
             } @else {
-              <input matInput [(ngModel)]="model[field.key]" [type]="field.kind === 'number' ? 'number' : 'text'" [attr.maxlength]="field.maxlength || null">
+              <input matInput [(ngModel)]="model[field.key]" [type]="field.kind === 'number' ? 'number' : 'text'" [attr.maxlength]="field.maxlength || null" [readonly]="field.disabled">
             }
             @if (field.hint) {
               <mat-hint>{{ field.hint }}</mat-hint>

@@ -97,6 +97,7 @@ export class ProductVersionPageComponent implements OnInit {
   protected currencies: RefDataItem[] = [];
   protected readonly openPackages = signal<ReadonlySet<string>>(new Set());
   private readonly coverNames = signal<ReadonlyMap<string, string>>(new Map());
+  private lobCoverCodes: string[] = [];
   private lobFiles: LobFile[] = [];
   private readonly defaultRenderTypes: RefFileRenderType[] = [
     { code: 'FORM', name: 'Pdf form' },
@@ -174,7 +175,7 @@ export class ProductVersionPageComponent implements OnInit {
       this.snack.open('Сначала сохраните изменения', 'Закрыть', { duration: 2500 });
       return;
     }
-    this.api.publishProduct(this.product.id, this.product.versionNo).subscribe({
+    this.api.publishProduct(this.product.id, this.product.versionNo, this.product.lockVersion).subscribe({
       next: (saved) => this.openVersion(saved),
       error: (error: unknown) => this.fail(error, 'Не удалось вывести в прод'),
     });
@@ -194,7 +195,7 @@ export class ProductVersionPageComponent implements OnInit {
     if (this.product.id == null || !confirm('Удалить эту версию?')) {
       return;
     }
-    this.api.deleteProductVersion(this.product.id, this.product.versionNo).subscribe({
+    this.api.deleteProductVersion(this.product.id, this.product.versionNo, this.product.lockVersion).subscribe({
       next: () => void this.router.navigate(['/products']),
       error: (error: unknown) => this.fail(error, 'Не удалось удалить версию'),
     });
@@ -216,6 +217,7 @@ export class ProductVersionPageComponent implements OnInit {
     imported.id = this.product.id;
     imported.versionNo = this.product.versionNo;
     imported.versionStatus = this.product.versionStatus;
+    imported.lockVersion = this.product.lockVersion;
     this.product = imported;
     this.touch();
   }
@@ -319,13 +321,13 @@ export class ProductVersionPageComponent implements OnInit {
       data: {
         title: 'Покрытие',
         fields: [
-          { key: 'code', label: 'Код' },
+          { key: 'code', label: 'Код', kind: 'select', options: this.coverCodeOptions(item?.code) },
           { key: 'waitingPeriod', label: 'Период ожидания' },
           { key: 'coverageTerm', label: 'Срок покрытия' },
           { key: 'isMandatory', label: 'Обязательное', kind: 'checkbox' },
           { key: 'isDeductibleMandatory', label: 'Франшиза обязательна', kind: 'checkbox' },
         ],
-        value: item ? { ...item } : { isMandatory: false, isDeductibleMandatory: false },
+        value: item ? { ...item } : { isMandatory: true, isDeductibleMandatory: false },
       },
     }).afterClosed().subscribe((result) => {
       if (!result) {
@@ -450,6 +452,50 @@ export class ProductVersionPageComponent implements OnInit {
     });
   }
 
+  protected uploadPackageFile(file: PackageFile): void {
+    if (this.locked) {
+      return;
+    }
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.pdf,application/pdf';
+    input.onchange = () => {
+      const selected = input.files?.[0];
+      if (!selected) {
+        return;
+      }
+      this.api.uploadFile(selected).subscribe({
+        next: (response) => {
+          file.fileId = typeof response.id === 'string' ? parseInt(response.id, 10) : response.id;
+          file.fileName = selected.name;
+          this.touch();
+          this.snack.open('Файл загружен успешно', 'Закрыть', { duration: 3000 });
+        },
+        error: (error: unknown) => this.fail(error, 'Ошибка загрузки файла'),
+      });
+    };
+    input.click();
+  }
+
+  protected downloadPackageFile(file: PackageFile): void {
+    if (file.fileId == null) {
+      this.snack.open('Файл не загружен', 'Закрыть', { duration: 3000 });
+      return;
+    }
+    this.api.downloadFile(file.fileId).subscribe({
+      next: ({ blob, filename }) => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename && filename !== 'download' ? filename : (file.fileName || 'download');
+        link.click();
+        URL.revokeObjectURL(url);
+        this.snack.open('Файл скачан', 'Закрыть', { duration: 2000 });
+      },
+      error: () => this.snack.open('Ошибка скачивания файла', 'Закрыть', { duration: 3000 }),
+    });
+  }
+
   protected deleteFile(pkg: ProductPackage, file: PackageFile): void {
     pkg.files = pkg.files.filter((item) => item !== file);
     this.touch();
@@ -532,24 +578,44 @@ export class ProductVersionPageComponent implements OnInit {
   private loadCoverNames(lob: string): void {
     if (!lob) {
       this.coverNames.set(new Map());
+      this.lobCoverCodes = [];
       this.lobFiles = [];
       return;
     }
     this.api.lob(lob).subscribe({
       next: (line) => {
         const names = new Map<string, string>();
+        const codes: string[] = [];
         for (const cover of line.mpCovers ?? []) {
-          if (cover.coverCode) {
-            names.set(cover.coverCode, cover.coverName);
+          const code = cover.coverCode?.trim();
+          if (!code || names.has(code)) {
+            continue;
           }
+          names.set(code, cover.coverName);
+          codes.push(code);
         }
         this.coverNames.set(names);
+        this.lobCoverCodes = codes;
         this.lobFiles = line.mpFiles ?? [];
       },
       error: () => {
         this.coverNames.set(new Map());
+        this.lobCoverCodes = [];
         this.lobFiles = [];
       },
+    });
+  }
+
+  /** Коды покрытий линии бизнеса. При правке сохранённый код остаётся в списке, даже если его уже нет в линии. */
+  private coverCodeOptions(currentCode?: string): Array<string | { value: string; label: string }> {
+    const codes = [...this.lobCoverCodes];
+    const current = currentCode?.trim();
+    if (current && !codes.includes(current)) {
+      codes.push(current);
+    }
+    return codes.map((code) => {
+      const name = this.coverNames().get(code)?.trim();
+      return name && name !== code ? { value: code, label: `${code} — ${name}` } : code;
     });
   }
 
@@ -725,7 +791,7 @@ export class ProductVersionPageComponent implements OnInit {
       if (!result || this.product.id == null) {
         return;
       }
-      this.api.updateProductVar(this.product.id, this.product.versionNo, variable.varCode, result).subscribe({
+      this.api.updateProductVar(this.product.id, this.product.versionNo, variable.varCode, result, this.product.lockVersion).subscribe({
         next: (saved) => this.applySchema(saved, 'Переменная обновлена'),
         error: (error: unknown) => this.fail(error, 'Не удалось обновить переменную'),
       });
@@ -737,7 +803,7 @@ export class ProductVersionPageComponent implements OnInit {
       return;
     }
     const next = { ...event.variable, [event.field]: !event.variable[event.field] };
-    this.api.updateProductVar(this.product.id, this.product.versionNo, event.variable.varCode, next).subscribe({
+    this.api.updateProductVar(this.product.id, this.product.versionNo, event.variable.varCode, next, this.product.lockVersion).subscribe({
       next: (saved) => this.applySchema(saved),
       error: (error: unknown) => this.fail(error, 'Не удалось обновить переменную'),
     });
@@ -747,7 +813,7 @@ export class ProductVersionPageComponent implements OnInit {
     if (!this.canMutateSchema() || this.product.id == null) {
       return;
     }
-    this.api.deleteProductVar(this.product.id, this.product.versionNo, variable.varCode).subscribe({
+    this.api.deleteProductVar(this.product.id, this.product.versionNo, variable.varCode, this.product.lockVersion).subscribe({
       next: (saved) => this.applySchema(saved, 'Переменная скрыта'),
       error: (error: unknown) => this.fail(error, 'Не удалось удалить переменную'),
     });
@@ -757,7 +823,7 @@ export class ProductVersionPageComponent implements OnInit {
     if (!this.canMutateSchema() || this.product.id == null) {
       return;
     }
-    this.api.updateProductVar(this.product.id, this.product.versionNo, variable.varCode, { ...variable, isDeleted: false }).subscribe({
+    this.api.updateProductVar(this.product.id, this.product.versionNo, variable.varCode, { ...variable, isDeleted: false }, this.product.lockVersion).subscribe({
       next: (saved) => this.applySchema(saved, 'Переменная возвращена'),
       error: (error: unknown) => this.fail(error, 'Не удалось вернуть переменную'),
     });

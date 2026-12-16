@@ -12,8 +12,10 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { bffErrorMessage } from '../../core/bff/bff-error';
 import { CatalogApiService } from '../../core/api/catalog-api.service';
 import { AddonPricelist, AddonProductRef, ProductSummary } from '../../core/api/catalog.models';
+import { Rule, RulesService } from '../../core/api/rules.service';
 import { ActionButtonComponent } from '../../shared/ui/action-button/action-button.component';
 import { PageHeaderComponent } from '../../shared/ui/page-header/page-header.component';
+import { AddonOptionRuleDialogComponent } from './addon-option-rule-dialog.component';
 import { AddonProductDialogComponent } from './addon-product-dialog.component';
 
 function emptyPricelist(providerId: number): AddonPricelist {
@@ -37,7 +39,6 @@ function emptyPricelist(providerId: number): AddonPricelist {
   ],
   templateUrl: './addon-pricelist-edit-page.component.html',
   styleUrl: '../catalog/sheet.scss',
-  styles: `td input { width: 100%; box-sizing: border-box; }`,
 })
 export class AddonPricelistEditPageComponent implements OnInit {
   private readonly api = inject(CatalogApiService);
@@ -45,15 +46,18 @@ export class AddonPricelistEditPageComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly snack = inject(MatSnackBar);
   private readonly dialog = inject(MatDialog);
+  private readonly rules = inject(RulesService);
 
   protected readonly saving = signal(false);
   protected readonly dirty = signal(false);
   protected readonly isNew = signal(true);
   protected readonly providerName = signal('');
   protected readonly products = signal<ProductSummary[]>([]);
+  protected readonly optionRules = signal<Rule[]>([]);
   protected pricelist: AddonPricelist = emptyPricelist(0);
 
   ngOnInit(): void {
+    this.loadOptionRules();
     this.api.products().subscribe({
       next: (items) => this.products.set(items ?? []),
       error: () => this.products.set([]),
@@ -125,9 +129,74 @@ export class AddonPricelistEditPageComponent implements OnInit {
     });
   }
 
+  protected optionRuleLabel(productId: number): string {
+    return this.hasOptionRule(productId) ? 'Задано' : 'Всегда';
+  }
+
+  protected openOptionRule(item: AddonProductRef): void {
+    const product = this.products().find((entry) => entry.id === item.productId);
+    if (!product?.code || product.id == null || !this.pricelist.code?.trim()) {
+      this.snack.open('У опции и страхового продукта должен быть код', 'Закрыть', { duration: 2500 });
+      return;
+    }
+    const code = `${this.pricelist.code}-${product.code}`;
+    const existing = this.optionRules().find((rule) => rule.code === code) ?? null;
+    this.dialog.open(AddonOptionRuleDialogComponent, {
+      width: '640px',
+      data: {
+        optionName: this.pricelist.name || this.pricelist.code,
+        optionCode: this.pricelist.code,
+        productName: product.name || product.code,
+        productCode: product.code,
+        productId: product.id,
+        versionNo: product.devVersionNo ?? product.prodVersionNo,
+        rule: existing,
+      },
+    }).afterClosed().subscribe((saved: boolean | undefined) => {
+      if (saved) {
+        this.loadOptionRules();
+      }
+    });
+  }
+
   protected removeProduct(productId: number): void {
+    const rule = this.optionRules().find((item) => item.code === this.optionRuleCode(productId));
+    if (rule?.id == null) {
+      this.unlinkProduct(productId);
+      return;
+    }
+    this.rules.delete(rule.id).subscribe({
+      next: () => {
+        this.optionRules.update((list) => list.filter((item) => item.id !== rule.id));
+        this.unlinkProduct(productId);
+      },
+      error: (error: unknown) => this.snack.open(bffErrorMessage(error, 'Не удалось снять правило'), 'Закрыть', { duration: 3000 }),
+    });
+  }
+
+  private unlinkProduct(productId: number): void {
     this.pricelist.addonProducts = (this.pricelist.addonProducts ?? []).filter((item) => item.productId !== productId);
     this.persistLinks('Продукт удалён');
+  }
+
+  private hasOptionRule(productId: number): boolean {
+    const code = this.optionRuleCode(productId);
+    return !!code && this.optionRules().some((rule) => rule.code === code);
+  }
+
+  private optionRuleCode(productId: number): string | null {
+    const product = this.products().find((item) => item.id === productId);
+    if (!product?.code || !this.pricelist.code?.trim()) {
+      return null;
+    }
+    return `${this.pricelist.code}-${product.code}`;
+  }
+
+  private loadOptionRules(): void {
+    this.rules.list({ ruleType: 'POLICY_OPTION', scopeType: 'PRODUCT', recordStatus: 'ACTIVE' }).subscribe({
+      next: (rules) => this.optionRules.set(rules ?? []),
+      error: () => this.optionRules.set([]),
+    });
   }
 
   protected save(): void {

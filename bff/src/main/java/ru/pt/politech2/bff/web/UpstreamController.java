@@ -3,6 +3,7 @@ package ru.pt.politech2.bff.web;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -16,6 +17,7 @@ import java.util.regex.Pattern;
 public class UpstreamController {
 
     private static final Pattern PRINT_PATH = Pattern.compile("sales/policies/[^/]+/printpf/[^/]+");
+    private static final Pattern FILE_DOWNLOAD = Pattern.compile("admin/files/[^/]+");
     private static final Pattern SALES_ITEM = Pattern.compile("sales/[^/]+");
 
     private static final String PREFIX = "/bff/upstream/";
@@ -40,10 +42,17 @@ public class UpstreamController {
         if (!allowed(path)) {
             return ResponseEntity.badRequest().body("{\"message\":\"Unsupported upstream path\"}");
         }
-        if (PRINT_PATH.matcher(path).matches()) {
+        if (PRINT_PATH.matcher(path).matches()
+                || ("GET".equalsIgnoreCase(request.getMethod()) && FILE_DOWNLOAD.matcher(path).matches())) {
             return proxy.forwardBinary(session, request.getMethod(), path, request.getQueryString());
         }
-        return proxy.forward(session, request.getMethod(), path, request.getQueryString(), body);
+        return proxy.forward(
+                session,
+                request.getMethod(),
+                path,
+                request.getQueryString(),
+                body,
+                request.getHeader(HttpHeaders.IF_MATCH));
     }
 
     private static boolean allowed(String path) {

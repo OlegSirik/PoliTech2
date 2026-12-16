@@ -3,6 +3,7 @@ package ru.pt.politech2.bff.web;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -26,6 +27,11 @@ public class UpstreamProxy {
 
     public ResponseEntity<String> forward(
             HttpSession session, String method, String pathAfterTenant, String rawQuery, JsonNode body) {
+        return forward(session, method, pathAfterTenant, rawQuery, body, null);
+    }
+
+    public ResponseEntity<String> forward(
+            HttpSession session, String method, String pathAfterTenant, String rawQuery, JsonNode body, String ifMatch) {
         String token = session == null ? null : (String) session.getAttribute(BffSessionKeys.ACCESS_TOKEN);
         String tenantCode = session == null ? null : (String) session.getAttribute(BffSessionKeys.TENANT_CODE);
         if (token == null || token.isBlank() || tenantCode == null || tenantCode.isBlank()) {
@@ -36,7 +42,7 @@ public class UpstreamProxy {
         try {
             String payload = body == null || body.isNull() ? null : objectMapper.writeValueAsString(body);
             PoliTechApiClient.UpstreamResponse upstream = apiClient.authorized(
-                    method, tenantCode, token, tokenType, accountId, pathAfterTenant, rawQuery, payload);
+                    method, tenantCode, token, tokenType, accountId, pathAfterTenant, rawQuery, payload, ifMatch);
             if (upstream.status() == 401) {
                 session.invalidate();
             }
@@ -44,9 +50,12 @@ public class UpstreamProxy {
                 return ResponseEntity.noContent().build();
             }
             MediaType type = looksLikeJson(upstream.body()) ? MediaType.APPLICATION_JSON : MediaType.TEXT_PLAIN;
-            return ResponseEntity.status(upstream.status() > 0 ? upstream.status() : 502)
-                    .contentType(type)
-                    .body(blankTo(upstream.body(), ""));
+            ResponseEntity.BodyBuilder builder = ResponseEntity.status(upstream.status() > 0 ? upstream.status() : 502)
+                    .contentType(type);
+            if (upstream.etag() != null && !upstream.etag().isBlank()) {
+                builder.header(HttpHeaders.ETAG, upstream.etag());
+            }
+            return builder.body(blankTo(upstream.body(), ""));
         } catch (ResourceAccessException ex) {
             return json(HttpStatus.BAD_GATEWAY, "{\"message\":\"BFF cannot reach PoliTechAPI at "
                     + escapeJson(apiClient.getBaseUrl()) + ": " + escapeJson(ex.getMessage()) + "\"}");
@@ -115,9 +124,12 @@ public class UpstreamProxy {
             if (type == null) {
                 type = upstream.success() ? MediaType.APPLICATION_PDF : MediaType.APPLICATION_JSON;
             }
-            return ResponseEntity.status(upstream.status() > 0 ? upstream.status() : 502)
-                    .contentType(type)
-                    .body(body);
+            ResponseEntity.BodyBuilder builder = ResponseEntity.status(upstream.status() > 0 ? upstream.status() : 502)
+                    .contentType(type);
+            if (upstream.contentDisposition() != null && !upstream.contentDisposition().isBlank()) {
+                builder.header(HttpHeaders.CONTENT_DISPOSITION, upstream.contentDisposition());
+            }
+            return builder.body(body);
         } catch (ResourceAccessException ex) {
             String message = "{\"message\":\"BFF cannot reach PoliTechAPI at "
                     + escapeJson(apiClient.getBaseUrl()) + ": " + escapeJson(ex.getMessage()) + "\"}";

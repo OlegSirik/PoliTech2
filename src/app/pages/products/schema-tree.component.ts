@@ -103,10 +103,12 @@ export class SchemaTreeComponent {
   }
 
   private flatten(nodes: SchemaNode[], showDeleted: boolean, expanded: ReadonlySet<number>): FlatNode[] {
-    const kept = nodes.filter((node) => showDeleted || !node.source.isDeleted);
-    const ids = new Set(kept.map((node) => node.id));
+    const ids = new Set(nodes.map((node) => node.id));
     const children = new Map<string, SchemaNode[]>();
-    for (const node of kept) {
+    for (const node of nodes) {
+      if (!showDeleted && node.source.isDeleted) {
+        continue;
+      }
       const key = node.parentId != null && ids.has(node.parentId) ? String(node.parentId) : '__root__';
       const list = children.get(key) ?? [];
       list.push(node);

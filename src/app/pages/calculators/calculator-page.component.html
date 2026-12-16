@@ -1,5 +1,5 @@
 <pt-page-header
-  [title]="'Калькулятор ' + calc.packageNo"
+  [title]="missing() ? 'Создать тарифный калькулятор' : 'Калькулятор ' + calc.packageNo"
   [subtitle]="calc.productCode + ' · версия ' + calc.versionNo"
   [breadcrumbs]="[
     { label: 'Продукт', route: productRoute() },
@@ -22,25 +22,47 @@
 </pt-page-header>
 
 @if (missing()) {
-  <section class="panel pt-panel">
-    <h2>Калькулятора для этого пакета нет</h2>
-    <div class="toolbar">
-      <button mat-flat-button class="pt-btn-accent" type="button" (click)="create()">
-        <mat-icon>add</mat-icon>
-        Создать пустой
-      </button>
-      <mat-form-field appearance="outline" subscriptSizing="dynamic">
-        <mat-label>Шаблон линии</mat-label>
-        <mat-select [(ngModel)]="templateId">
-          <mat-option [value]="null">Без шаблона</mat-option>
-          @for (item of templates; track item.calculatorId) {
-            <mat-option [value]="item.calculatorId">{{ item.calculatorName || item.calculatorId }}</mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
-      <button mat-stroked-button type="button" [disabled]="templateId == null" (click)="create(templateId)">Создать из шаблона</button>
-    </div>
-  </section>
+  <div class="stack">
+    <section class="panel pt-panel">
+      <div class="toolbar">
+        <h2 class="section-title">Создать новый тарифный калькулятор (сам все настрою)</h2>
+        <button mat-flat-button color="primary" type="button" [disabled]="creating()" (click)="create()">
+          <mat-icon>check</mat-icon>
+          Выбрать
+        </button>
+      </div>
+    </section>
+    @if (templatesLoading()) {
+      <section class="panel pt-panel"><p class="state">Загрузка шаблонов...</p></section>
+    } @else if (templates.length === 0) {
+      <section class="panel pt-panel"><p class="state">Шаблоны калькулятора не найдены</p></section>
+    } @else {
+      @for (item of templates; track item.calculatorId) {
+        <article class="panel pt-panel template-card">
+          <header class="template-card__head">
+            <button mat-icon-button type="button" matTooltip="Редактировать имя шаблона" aria-label="Редактировать имя шаблона" [disabled]="creating()" (click)="renameTemplate(item)">
+              <mat-icon>edit</mat-icon>
+            </button>
+            <h2>{{ item.calculatorId }} - {{ item.calculatorName || 'Без названия' }}</h2>
+            <button mat-flat-button class="template-card__choose" color="primary" type="button" [disabled]="creating()" (click)="create(item.calculatorId)">
+              <mat-icon>check</mat-icon>
+              Выбрать
+            </button>
+          </header>
+          <div class="template-card__lines">
+            @for (line of templateLines(item); track $index) {
+              <p>{{ line.lineNr }}. {{ line.text }}</p>
+            }
+          </div>
+          <div class="template-card__actions">
+            <button mat-icon-button type="button" class="danger" matTooltip="Удалить шаблон" aria-label="Удалить шаблон" [disabled]="creating()" (click)="deleteTemplate(item)">
+              <mat-icon>delete</mat-icon>
+            </button>
+          </div>
+        </article>
+      }
+    }
+  </div>
 } @else {
   <mat-tab-group class="tabs">
     <mat-tab label="Тариф">
@@ -119,13 +141,16 @@
           [productVars]="productVars"
           [calculatorId]="calc.id ?? 0"
           [agentOpen]="tablesAgentOpen()"
+          [showCopyToLine]="true"
+          [copyingToLine]="copyingToLine()"
           [gridCode]="coefficient()?.varCode ?? null"
           [gridRows]="dataRows"
           (changed)="onTariffTables($event)"
           (selected)="selectCoefficient($event)"
           (agentToggle)="tablesAgentOpen.set(!tablesAgentOpen())"
           (saveGrid)="saveData()"
-          (rowsImported)="replaceData($event)" />
+          (rowsImported)="replaceData($event)"
+          (copyToLine)="copyTableToLine($event)" />
       </div>
     </mat-tab>
     <mat-tab label="Контекст расчета">
