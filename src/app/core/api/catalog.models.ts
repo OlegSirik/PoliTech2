@@ -112,6 +112,8 @@ export interface InsuranceCompany {
   corrAccount?: string;
   contractText?: string;
   contractRepresentative?: string;
+  /** id файла печати в pt_files */
+  stampFileId?: number | null;
 }
 
 export interface PartnerConfiguration {
@@ -272,6 +274,12 @@ export interface PackageFile {
   fileNr?: number;
   /** FORM | STATIC | IOLIST1 | IOLIST2 */
   fileRenderType?: string;
+  /** NONE | FIRST | LAST | ALL — расположение печати. */
+  page?: string;
+  /** Размер печати, px. Пустое значение — null. */
+  width?: number | null;
+  coor_x?: number | null;
+  coor_y?: number | null;
 }
 
 export interface ProductPackage {

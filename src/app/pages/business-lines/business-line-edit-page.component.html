@@ -79,53 +79,6 @@
     </div>
   </mat-tab>
 
-  <mat-tab label="Файлы">
-    <section class="panel pt-panel">
-      <div class="toolbar">
-        <h2 class="section-title">Справочник типов документов</h2>
-        <button mat-flat-button class="pt-btn-accent" type="button" (click)="addFile()"><mat-icon>add</mat-icon>Добавить</button>
-      </div>
-      <p class="hint">Код и название типа документа. Код используется для доступа по API.</p>
-      <table>
-        <thead><tr><th>Код</th><th>Название</th><th></th></tr></thead>
-        <tbody>
-          @for (item of line.mpFiles; track item.fileCode) {
-            <tr (click)="editFile(item)">
-              <td>{{ item.fileCode }}</td><td>{{ item.fileName }}</td>
-              <td class="row-actions">
-                <pt-action-button kind="edit" (pressed)="editFile(item)" />
-                <pt-action-button kind="delete" (pressed)="deleteFile(item)" />
-              </td>
-            </tr>
-          } @empty { <tr><td colspan="3" class="state">Файлов нет</td></tr> }
-        </tbody>
-      </table>
-    </section>
-  </mat-tab>
-
-  <mat-tab label="Строки">
-    <section class="panel pt-panel">
-      <div class="toolbar">
-        <h2 class="section-title">Строки</h2>
-        <button mat-flat-button class="pt-btn-accent" type="button" (click)="addVar(true)"><mat-icon>add</mat-icon>Добавить</button>
-      </div>
-      <table>
-        <thead><tr><th>Код</th><th>Название</th><th>Значение</th><th></th></tr></thead>
-        <tbody>
-          @for (item of textVars(); track item.varCode) {
-            <tr (click)="editVar(item)">
-              <td>{{ item.varCode }}</td><td>{{ item.varName }}</td><td>{{ item.varValue }}</td>
-              <td class="row-actions">
-                <pt-action-button kind="edit" (pressed)="editVar(item)" />
-                <pt-action-button kind="delete" (pressed)="deleteVar(item)" />
-              </td>
-            </tr>
-          } @empty { <tr><td colspan="4" class="state">Строк нет</td></tr> }
-        </tbody>
-      </table>
-    </section>
-  </mat-tab>
-
   <mat-tab label="Продуктовые правила">
     <div class="stack">
       <section class="panel pt-panel">
@@ -192,5 +145,51 @@
       [lobCode]="line.mpCode"
       (rename)="renameTemplate($event)"
       (remove)="deleteTemplate($event)" />
+  </mat-tab>
+
+  <mat-tab label="Файлы">
+    <div class="stack">
+      <section class="panel pt-panel">
+        <div class="toolbar">
+          <h2 class="section-title">Справочник типов документов</h2>
+          <button mat-flat-button class="pt-btn-accent" type="button" (click)="addFile()"><mat-icon>add</mat-icon>Добавить</button>
+        </div>
+        <p class="hint">Код и название типа документа. Код используется для доступа по API.</p>
+        <table>
+          <thead><tr><th>Код</th><th>Название</th><th></th></tr></thead>
+          <tbody>
+            @for (item of line.mpFiles; track item.fileCode) {
+              <tr (click)="editFile(item)">
+                <td>{{ item.fileCode }}</td><td>{{ item.fileName }}</td>
+                <td class="row-actions">
+                  <pt-action-button kind="edit" (pressed)="editFile(item)" />
+                  <pt-action-button kind="delete" (pressed)="deleteFile(item)" />
+                </td>
+              </tr>
+            } @empty { <tr><td colspan="3" class="state">Файлов нет</td></tr> }
+          </tbody>
+        </table>
+      </section>
+      <section class="panel pt-panel">
+        <div class="toolbar">
+          <h2 class="section-title">Строки</h2>
+          <button mat-flat-button class="pt-btn-accent" type="button" (click)="addVar(true)"><mat-icon>add</mat-icon>Добавить</button>
+        </div>
+        <table>
+          <thead><tr><th>Код</th><th>Название</th><th>Значение</th><th></th></tr></thead>
+          <tbody>
+            @for (item of textVars(); track item.varCode) {
+              <tr (click)="editVar(item)">
+                <td>{{ item.varCode }}</td><td>{{ item.varName }}</td><td>{{ item.varValue }}</td>
+                <td class="row-actions">
+                  <pt-action-button kind="edit" (pressed)="editVar(item)" />
+                  <pt-action-button kind="delete" (pressed)="deleteVar(item)" />
+                </td>
+              </tr>
+            } @empty { <tr><td colspan="4" class="state">Строк нет</td></tr> }
+          </tbody>
+        </table>
+      </section>
+    </div>
   </mat-tab>
 </mat-tab-group>

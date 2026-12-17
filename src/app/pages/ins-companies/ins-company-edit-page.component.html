@@ -109,4 +109,18 @@
       </mat-form-field>
     </div>
   </section>
+
+  <section class="panel pt-panel">
+    <h2 class="section-title">Печать</h2>
+    <div class="stamp-upload">
+      <input #stampInput type="file" accept="image/*" hidden (change)="onStampSelected($event)">
+      <button mat-stroked-button type="button" (click)="stampInput.click()" [disabled]="saving()">
+        <mat-icon>upload</mat-icon>
+        Загрузить файл
+      </button>
+    </div>
+    @if (stampPreviewUrl) {
+      <img class="stamp-preview" [src]="stampPreviewUrl" alt="Печать">
+    }
+  </section>
 </div>

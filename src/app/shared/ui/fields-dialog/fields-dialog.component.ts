@@ -66,7 +66,7 @@ export interface FieldsDialogData {
   `,
 })
 export class FieldsDialogComponent {
-  protected readonly model: Record<string, string | number | boolean> = {};
+  protected readonly model: Record<string, string | number | boolean | null> = {};
 
   constructor(
     @Inject(MAT_DIALOG_DATA) protected readonly data: FieldsDialogData,
@@ -77,7 +77,8 @@ export class FieldsDialogComponent {
       if (field.kind === 'checkbox') {
         this.model[field.key] = !!current;
       } else if (field.kind === 'number') {
-        this.model[field.key] = current == null || current === '' ? 0 : Number(current);
+        const numeric = typeof current === 'number' ? current : current == null || current === '' ? NaN : Number(current);
+        this.model[field.key] = Number.isFinite(numeric) ? numeric : null;
       } else {
         this.model[field.key] = current == null ? '' : String(current);
       }
@@ -96,7 +97,12 @@ export class FieldsDialogComponent {
     const result: Record<string, unknown> = { ...this.data.value };
     for (const field of this.data.fields) {
       const value = this.model[field.key];
-      result[field.key] = field.kind === 'number' ? Number(value) : value;
+      if (field.kind === 'number') {
+        const numeric = typeof value === 'number' ? value : value == null || value === '' ? NaN : Number(value);
+        result[field.key] = Number.isFinite(numeric) ? numeric : null;
+      } else {
+        result[field.key] = value;
+      }
     }
     this.ref.close(result);
   }

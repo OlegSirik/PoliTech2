@@ -361,6 +361,7 @@
                       <td class="row-actions">
                         <button mat-icon-button type="button" matTooltip="Заменить файл" [disabled]="locked" (click)="uploadPackageFile(file)"><mat-icon>upload</mat-icon></button>
                         <button mat-icon-button type="button" matTooltip="Скачать файл" (click)="downloadPackageFile(file)"><mat-icon>download</mat-icon></button>
+                        <button mat-icon-button type="button" matTooltip="Редактировать" aria-label="Редактировать" [disabled]="locked" (click)="editPackageFile(pkg, file)"><mat-icon>edit</mat-icon></button>
                         <button mat-icon-button type="button" class="danger" [disabled]="locked" (click)="deleteFile(pkg, file)"><mat-icon>delete</mat-icon></button>
                       </td>
                     </tr>

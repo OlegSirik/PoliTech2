@@ -6,8 +6,10 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { of } from 'rxjs';
+import { catchError, map } from 'rxjs/operators';
 import { ProductCelRule } from '../../core/api/catalog.models';
-import { LlmAssistResponse, RuleAssistService } from '../../core/api/rule-assist.service';
+import { LlmAssistResponse, ProductListItem, RuleAssistService } from '../../core/api/rule-assist.service';
 import { Rule, RuleScopeType, RuleType, RulesService } from '../../core/api/rules.service';
 import { bffErrorMessage } from '../../core/bff/bff-error';
 
@@ -128,19 +130,65 @@ export class ProductRuleDialogComponent implements OnInit {
   }
 
   protected canAsk(): boolean {
-    return !this.asking() && this.data.productId != null && !!(this.model.llmText ?? '').trim();
+    return !this.asking() && !!(this.model.llmText ?? '').trim();
   }
 
   protected askLlm(): void {
     const text = (this.model.llmText ?? '').trim();
-    if (!text || this.data.productId == null) {
+    if (!text || this.asking()) {
+      return;
+    }
+    if (this.model.scopeType === 'TENANT' || this.model.scopeType === 'CLIENT') {
+      this.snack.open('LLM для областей TENANT и CLIENT не поддерживается', 'Закрыть', { duration: 3500 });
+      return;
+    }
+    const scopeCode = (this.model.scopeCode || this.data.productCode || '').trim();
+    if (!scopeCode) {
+      this.snack.open('Укажите код области', 'Закрыть', { duration: 3000 });
+      return;
+    }
+    if (this.model.scopeType === 'LOB') {
+      this.asking.set(true);
+      this.assist.assistLob(scopeCode, text).subscribe({
+        next: (response) => this.applyLlm(response),
+        error: (error: unknown) => this.failLlm(bffErrorMessage(error, 'LLM не ответил')),
+      });
+      return;
+    }
+    if (this.data.productId != null) {
+      this.asking.set(true);
+      this.assist.assistProduct(this.data.productId, this.data.versionNo, text).subscribe({
+        next: (response) => this.applyLlm(response),
+        error: (error: unknown) => this.failLlm(bffErrorMessage(error, 'LLM не ответил')),
+      });
       return;
     }
     this.asking.set(true);
-    this.assist.assistProduct(this.data.productId, this.data.versionNo, text).subscribe({
-      next: (response) => this.applyLlm(response),
-      error: (error: unknown) => this.failLlm(bffErrorMessage(error, 'LLM не ответил')),
+    this.assist.products().pipe(
+      map((products) => this.resolveProduct(products, scopeCode)),
+      catchError(() => {
+        this.failLlm('Не удалось загрузить список продуктов');
+        return of(null);
+      }),
+    ).subscribe((context) => {
+      if (!context) {
+        return;
+      }
+      this.assist.assistProduct(context.productId, context.versionNo, text).subscribe({
+        next: (response) => this.applyLlm(response),
+        error: (error: unknown) => this.failLlm(bffErrorMessage(error, 'LLM не ответил')),
+      });
     });
+  }
+
+  private resolveProduct(products: ProductListItem[], code: string): { productId: number; versionNo: number } | null {
+    const product = products.find((item) => item.code === code);
+    const versionNo = product?.devVersionNo ?? product?.prodVersionNo;
+    if (!product?.id || !versionNo) {
+      this.failLlm(product ? 'У продукта нет версии для LLM' : `Продукт не найден: ${code}`);
+      return null;
+    }
+    return { productId: product.id, versionNo };
   }
 
   protected valid(): boolean {

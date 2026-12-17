@@ -19,6 +19,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { bffErrorMessage } from '../../core/bff/bff-error';
 import { CatalogApiService } from '../../core/api/catalog-api.service';
 import {
+  Deductible,
   InsuranceCompany,
   LobFile,
   PackageFile,
@@ -362,12 +363,12 @@ export class ProductVersionPageComponent implements OnInit {
   protected addDeductible(cover: ProductCover): void {
     this.dialog.open(FieldsDialogComponent, {
       width: '480px',
-      data: { title: 'Франшиза', fields: [{ key: 'text', label: 'Текст', kind: 'textarea' }], value: {} },
+      data: { title: 'Франшиза', fields: this.deductibleFields(), value: {} },
     }).afterClosed().subscribe((result) => {
       if (!result) {
         return;
       }
-      cover.deductibles = [...cover.deductibles, { text: String(result['text'] ?? '') }];
+      cover.deductibles = [...cover.deductibles, this.deductibleFromDialog(result)];
       this.touch();
     });
   }
@@ -379,16 +380,43 @@ export class ProductVersionPageComponent implements OnInit {
     }
     this.dialog.open(FieldsDialogComponent, {
       width: '480px',
-      data: { title: 'Франшиза', fields: [{ key: 'text', label: 'Текст', kind: 'textarea' }], value: { ...current } },
+      data: { title: 'Франшиза', fields: this.deductibleFields(), value: { ...current } },
     }).afterClosed().subscribe((result) => {
       if (!result) {
         return;
       }
       cover.deductibles = cover.deductibles.map((item, itemIndex) => itemIndex === index
-        ? { ...current, text: String(result['text'] ?? '') }
+        ? this.deductibleFromDialog(result, current)
         : item);
       this.touch();
     });
+  }
+
+  private deductibleFields() {
+    return [
+      { key: 'id', label: 'ID', kind: 'number' as const },
+      { key: 'text', label: 'Текст', kind: 'textarea' as const },
+    ];
+  }
+
+  private deductibleFromDialog(result: Record<string, unknown>, current?: Deductible): Deductible {
+    const text = String(result['text'] ?? '');
+    const next: Deductible = { ...(current ?? {}), text };
+    const id = this.deductibleId(result['id']);
+    if (id == null) {
+      delete next.id;
+    } else {
+      next.id = id;
+    }
+    return next;
+  }
+
+  private deductibleId(value: unknown): number | undefined {
+    if (value == null || value === '') {
+      return undefined;
+    }
+    const id = typeof value === 'number' ? value : Number(value);
+    return Number.isFinite(id) ? id : undefined;
   }
 
   protected deleteDeductible(cover: ProductCover, index: number): void {
@@ -407,19 +435,37 @@ export class ProductVersionPageComponent implements OnInit {
     });
   }
 
-  private openPackageFileDialog(pkg: ProductPackage, renderTypes: RefFileRenderType[]): void {
+  protected editPackageFile(pkg: ProductPackage, file: PackageFile): void {
+    if (this.locked) {
+      return;
+    }
+    this.api.listFileRenderTypes().subscribe({
+      next: (renderTypes) => this.openPackageFileDialog(pkg, renderTypes?.length ? renderTypes : this.defaultRenderTypes, file),
+      error: () => this.snack.open('Не удалось загрузить типы рендера', 'Закрыть', { duration: 3000 }),
+    });
+  }
+
+  private openPackageFileDialog(pkg: ProductPackage, renderTypes: RefFileRenderType[], file?: PackageFile): void {
+    const currentNr = file ? (file.fileNr ?? 1) : null;
     this.dialog.open(PackageFileDialogComponent, {
       width: '480px',
       data: {
-        lobFiles: this.lobFiles,
-        renderTypes,
-        existingKeys: (pkg.files ?? []).map((file) => ({
-          fileCode: file.fileCode,
-          fileNr: file.fileNr ?? 1,
-        })),
+        lobFiles: this.lobFileOptions(file),
+        renderTypes: this.renderTypeOptions(renderTypes, file),
+        existingKeys: (pkg.files ?? [])
+          .filter((item) => !file || item.fileCode !== file.fileCode || (item.fileNr ?? 1) !== currentNr)
+          .map((item) => ({
+            fileCode: item.fileCode,
+            fileNr: item.fileNr ?? 1,
+          })),
+        file,
       },
     }).afterClosed().subscribe((result: PackageFileDialogResult | undefined) => {
       if (!result) {
+        return;
+      }
+      if (file) {
+        this.applyPackageFileEdit(pkg, file, result);
         return;
       }
       if (!result.file) {
@@ -428,6 +474,7 @@ export class ProductVersionPageComponent implements OnInit {
           fileName: result.fileName,
           fileNr: result.fileNr,
           fileRenderType: result.fileRenderType || 'FORM',
+          ...this.stampFrom(result),
         }];
         this.touch();
         this.snack.open('Файл добавлен', 'Закрыть', { duration: 3000 });
@@ -443,6 +490,7 @@ export class ProductVersionPageComponent implements OnInit {
             fileId,
             fileNr: result.fileNr,
             fileRenderType: result.fileRenderType || 'FORM',
+            ...this.stampFrom(result),
           }];
           this.touch();
           this.snack.open('Файл добавлен', 'Закрыть', { duration: 3000 });
@@ -450,6 +498,63 @@ export class ProductVersionPageComponent implements OnInit {
         error: (error: unknown) => this.fail(error, 'Ошибка загрузки файла'),
       });
     });
+  }
+
+  /** Обновляет строку файла. Новый PDF уходит на сервер только если его выбрали в диалоге. */
+  private applyPackageFileEdit(pkg: ProductPackage, file: PackageFile, result: PackageFileDialogResult): void {
+    const write = (patch: Partial<PackageFile>): void => {
+      pkg.files = pkg.files.map((item) => item === file ? { ...item, ...patch } : item);
+      this.touch();
+      this.snack.open('Файл обновлён', 'Закрыть', { duration: 3000 });
+    };
+    const meta: Partial<PackageFile> = {
+      fileCode: result.fileCode,
+      fileNr: result.fileNr,
+      fileRenderType: result.fileRenderType || 'FORM',
+      ...this.stampFrom(result),
+    };
+    if (!result.file) {
+      write(file.fileId == null ? { ...meta, fileName: result.fileName } : meta);
+      return;
+    }
+    const uploaded = result.file;
+    this.api.uploadFile(uploaded).subscribe({
+      next: (response) => {
+        const fileId = typeof response.id === 'string' ? parseInt(response.id, 10) : response.id;
+        write({
+          ...meta,
+          fileName: uploaded.name || result.fileName,
+          fileId,
+        });
+      },
+      error: (error: unknown) => this.fail(error, 'Ошибка загрузки файла'),
+    });
+  }
+
+  private stampFrom(result: PackageFileDialogResult): Pick<PackageFile, 'page' | 'width' | 'coor_x' | 'coor_y'> {
+    return {
+      page: result.page || 'NONE',
+      width: result.width,
+      coor_x: result.coor_x,
+      coor_y: result.coor_y,
+    };
+  }
+
+  private lobFileOptions(file?: PackageFile): LobFile[] {
+    const files = [...this.lobFiles];
+    if (file?.fileCode && !files.some((item) => item.fileCode === file.fileCode)) {
+      files.push({ fileCode: file.fileCode, fileName: file.fileName || file.fileCode });
+    }
+    return files;
+  }
+
+  private renderTypeOptions(renderTypes: RefFileRenderType[], file?: PackageFile): RefFileRenderType[] {
+    const types = [...renderTypes];
+    const code = file?.fileRenderType;
+    if (code && !types.some((item) => item.code === code)) {
+      types.push({ code, name: code });
+    }
+    return types;
   }
 
   protected uploadPackageFile(file: PackageFile): void {

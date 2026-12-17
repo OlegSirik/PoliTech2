@@ -443,7 +443,7 @@ export class BusinessLineEditPageComponent implements OnInit {
   }
 
   protected onTab(index: number): void {
-    if (index === 4) {
+    if (index === 2) {
       this.loadLobRules();
     }
   }
