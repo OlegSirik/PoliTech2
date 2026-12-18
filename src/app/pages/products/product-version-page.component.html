@@ -307,13 +307,13 @@
                         <div class="kv"><span>Обязательное</span><b>{{ cover.isMandatory ? 'Да' : 'Нет' }}</b></div>
                         <div class="kv"><span>Период исключения</span><b>{{ cover.waitingPeriod || '—' }}</b></div>
                         <div class="kv"><span>Срок покрытия</span><b>{{ cover.coverageTerm || '—' }}</b></div>
-                        <div class="kv"><span>Франшиза обязательна</span><b>{{ cover.isDeductibleMandatory ? 'Да' : 'Нет' }}</b></div>
                       </div>
                       <div class="formulas">
-                        <div class="kv"><span>Страховая сумма</span><b>фикс</b></div>
-                        <div class="kv"><span>Премия</span><b>пакетная формула</b></div>
-                        <div class="kv"><span>Франшиза</span><b>пакетная формула</b></div>
+                        <div class="kv"><span>Страховая сумма</span><b>{{ sumInsuredModeLabel(cover.sumInsuredMode) }}</b></div>
+                        <div class="kv"><span>Премия</span><b>{{ premiumModeLabel(cover.premiumMode) }}</b></div>
+                        <div class="kv"><span>Франшиза</span><b>{{ deductibleModeLabel(cover.deductibleMode) }}</b></div>
                       </div>
+                      @if (coverShowsDeductibles(cover.deductibleMode)) {
                       <div class="deductibles">
                         <div class="deductibles__head">
                           <strong>Франшизы</strong>
@@ -337,6 +337,7 @@
                           </tbody>
                         </table>
                       </div>
+                      }
                     </div>
                   </article>
                 } @empty {

@@ -253,12 +253,19 @@ export interface CoverLimit {
 
 export interface ProductCover {
   code: string;
+  name?: string;
   isMandatory: boolean;
   waitingPeriod: string;
   coverageTerm: string;
-  isDeductibleMandatory: boolean;
+  /** NONE — пакетная формула, CALCULATED — расчетное. */
+  sumInsuredMode?: string;
+  /** NONE — пакетная формула, CALCULATED — расчетное. */
+  premiumMode?: string;
+  /** NONE — нет, OPTIONAL — есть необязательная, MANDATORY — есть обязательная. */
+  deductibleMode?: string;
   deductibles: Deductible[];
-  limits: CoverLimit[];
+  /** Старое поле контракта. Читается, если ответ API ещё его приносит. */
+  limits?: CoverLimit[];
 }
 
 export interface RefFileRenderType {
@@ -466,7 +473,10 @@ export function normalizeProduct(value: ProductVersion): ProductVersion {
       covers: (item.covers ?? []).map((cover) => ({
         ...cover,
         deductibles: cover.deductibles ?? [],
-        limits: cover.limits ?? [],
+        sumInsuredMode: cover.sumInsuredMode,
+        premiumMode: cover.premiumMode,
+        deductibleMode: cover.deductibleMode,
+        limits: cover.limits,
       })),
       files: item.files ?? [],
     })),

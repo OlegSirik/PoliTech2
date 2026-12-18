@@ -322,13 +322,24 @@ export class ProductVersionPageComponent implements OnInit {
       data: {
         title: 'Покрытие',
         fields: [
-          { key: 'code', label: 'Код', kind: 'select', options: this.coverCodeOptions(item?.code) },
+          item
+            ? { key: 'code', label: 'Код', kind: 'plain', text: this.coverCodeLabel(item.code) }
+            : { key: 'code', label: 'Код', kind: 'select', options: this.coverCodeOptions() },
           { key: 'waitingPeriod', label: 'Период ожидания' },
           { key: 'coverageTerm', label: 'Срок покрытия' },
           { key: 'isMandatory', label: 'Обязательное', kind: 'checkbox' },
-          { key: 'isDeductibleMandatory', label: 'Франшиза обязательна', kind: 'checkbox' },
+          { key: 'sumInsuredMode', label: 'Страховая сумма', kind: 'select', options: this.amountModeOptions },
+          { key: 'premiumMode', label: 'Премия', kind: 'select', options: this.amountModeOptions },
+          { key: 'deductibleMode', label: 'Франшиза', kind: 'select', options: this.deductibleModeOptions },
         ],
-        value: item ? { ...item } : { isMandatory: true, isDeductibleMandatory: false },
+        value: item
+          ? {
+              ...item,
+              sumInsuredMode: this.coverMode(item.sumInsuredMode),
+              premiumMode: this.coverMode(item.premiumMode),
+              deductibleMode: this.coverMode(item.deductibleMode),
+            }
+          : { isMandatory: true, sumInsuredMode: 'NONE', premiumMode: 'NONE', deductibleMode: 'NONE' },
       },
     }).afterClosed().subscribe((result) => {
       if (!result) {
@@ -339,9 +350,11 @@ export class ProductVersionPageComponent implements OnInit {
         waitingPeriod: String(result['waitingPeriod'] ?? ''),
         coverageTerm: String(result['coverageTerm'] ?? ''),
         isMandatory: !!result['isMandatory'],
-        isDeductibleMandatory: !!result['isDeductibleMandatory'],
+        sumInsuredMode: this.coverMode(result['sumInsuredMode']),
+        premiumMode: this.coverMode(result['premiumMode']),
+        deductibleMode: this.coverMode(result['deductibleMode']),
         deductibles: item?.deductibles ?? [],
-        limits: item?.limits ?? [],
+        limits: item?.limits,
       };
       if (!next.code) {
         return;
@@ -394,8 +407,8 @@ export class ProductVersionPageComponent implements OnInit {
 
   private deductibleFields() {
     return [
-      { key: 'id', label: 'ID', kind: 'number' as const },
-      { key: 'text', label: 'Текст', kind: 'textarea' as const },
+      { key: 'id', label: 'ID', kind: 'number' as const, required: true },
+      { key: 'text', label: 'Текст', kind: 'textarea' as const, required: true },
     ];
   }
 
@@ -662,7 +675,17 @@ export class ProductVersionPageComponent implements OnInit {
     if (!value || typeof value !== 'object') {
       return null;
     }
-    const draft = value as { code?: string; isMandatory?: boolean; waitingPeriod?: string; coverageTerm?: string; isDeductibleMandatory?: boolean; deductibles?: Array<{ id?: number; text?: string }> };
+    const draft = value as {
+      code?: string;
+      isMandatory?: boolean;
+      waitingPeriod?: string;
+      coverageTerm?: string;
+      sumInsuredMode?: string;
+      premiumMode?: string;
+      deductibleMode?: string;
+      limits?: ProductCover['limits'];
+      deductibles?: Array<{ id?: number; text?: string }>;
+    };
     const code = String(draft.code ?? '').trim();
     if (!code) {
       return null;
@@ -672,12 +695,57 @@ export class ProductVersionPageComponent implements OnInit {
       isMandatory: !!draft.isMandatory,
       waitingPeriod: draft.waitingPeriod ?? '',
       coverageTerm: draft.coverageTerm ?? '',
-      isDeductibleMandatory: !!draft.isDeductibleMandatory,
+      sumInsuredMode: draft.sumInsuredMode,
+      premiumMode: draft.premiumMode,
+      deductibleMode: draft.deductibleMode,
       deductibles: (draft.deductibles ?? [])
         .filter((item) => item && String(item.text ?? '').trim())
         .map((item) => ({ id: item.id, text: String(item.text).trim() })),
-      limits: [],
+      limits: draft.limits,
     };
+  }
+
+  /** NONE | CALCULATED. Пустое значение — пакетная формула, как в диалоге PtDocker. */
+  private readonly amountModeOptions = [
+    { value: 'NONE', label: 'Пакетная формула' },
+    { value: 'CALCULATED', label: 'Расчетное' },
+  ];
+
+  /** NONE | OPTIONAL | MANDATORY. */
+  private readonly deductibleModeOptions = [
+    { value: 'NONE', label: 'нет' },
+    { value: 'OPTIONAL', label: 'есть необязательная' },
+    { value: 'MANDATORY', label: 'есть обязательная' },
+  ];
+
+  protected sumInsuredModeLabel(mode?: string): string {
+    return this.coverMode(mode) === 'CALCULATED' ? 'Расчетное' : 'Пакетная формула';
+  }
+
+  protected premiumModeLabel(mode?: string): string {
+    return this.sumInsuredModeLabel(mode);
+  }
+
+  protected deductibleModeLabel(mode?: string): string {
+    const normalized = this.coverMode(mode);
+    if (normalized === 'OPTIONAL') {
+      return 'есть необязательная';
+    }
+    if (normalized === 'MANDATORY') {
+      return 'есть обязательная';
+    }
+    return 'нет';
+  }
+
+  /** Список франшиз виден только при необязательной или обязательной франшизе. */
+  protected coverShowsDeductibles(mode?: string | null): boolean {
+    const normalized = this.coverMode(mode);
+    return normalized === 'OPTIONAL' || normalized === 'MANDATORY';
+  }
+
+  private coverMode(value: unknown): string {
+    const mode = String(value ?? '').trim().toUpperCase();
+    return mode || 'NONE';
   }
 
   private loadCoverNames(lob: string): void {
@@ -709,6 +777,16 @@ export class ProductVersionPageComponent implements OnInit {
         this.lobFiles = [];
       },
     });
+  }
+
+  /** Подпись кода покрытия: «CODE — название», как в списке при создании. */
+  private coverCodeLabel(code?: string): string {
+    const current = code?.trim() ?? '';
+    if (!current) {
+      return '';
+    }
+    const name = this.coverNames().get(current)?.trim();
+    return name && name !== current ? `${current} — ${name}` : current;
   }
 
   /** Коды покрытий линии бизнеса. При правке сохранённый код остаётся в списке, даже если его уже нет в линии. */
