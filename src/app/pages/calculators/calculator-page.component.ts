@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
@@ -23,10 +23,14 @@ import {
   LobCoefficient,
   PolicyVar,
   FormulaLine,
+  ProductPackage,
+  ProductVersion,
   emptyCalculator,
   normalizeCalculator,
   normalizeLob,
+  normalizeProduct,
 } from '../../core/api/catalog.models';
+import { templateFormulaTexts } from '../../core/api/formula-text';
 import { downloadJson, pickJsonFile } from '../../core/api/json-file';
 import { ActionButtonComponent } from '../../shared/ui/action-button/action-button.component';
 import { LlmPromptComponent } from '../../shared/ui/llm-prompt/llm-prompt.component';
@@ -36,6 +40,7 @@ import { TariffTable } from '../../shared/ui/tariff-tables/tariff-table.model';
 import { FieldsDialogComponent } from '../../shared/ui/fields-dialog/fields-dialog.component';
 import { LineDialogComponent } from './line-dialog.component';
 import { TemplateNameDialogComponent } from '../business-lines/template-name-dialog.component';
+import { TariffImportDialogComponent } from '../../shared/ui/tariff-tables/tariff-import-dialog.component';
 
 @Component({
   selector: 'pt-calculator-page',
@@ -97,13 +102,15 @@ import { TemplateNameDialogComponent } from '../business-lines/template-name-dia
     }
     .template-card__choose { margin-left: auto; }
     .template-card__lines { display: grid; gap: var(--pt-space-1); }
-    .template-card__lines p { margin: 0; white-space: pre-wrap; word-break: break-word; }
+    .template-card__lines p, .template-card__lines pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: inherit; }
+    .template-card__formula { font-weight: var(--pt-weight-semibold); }
     .template-card__actions { display: flex; justify-content: flex-end; }
   `,
 })
 export class CalculatorPageComponent implements OnInit {
   private readonly api = inject(CatalogApiService);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly snack = inject(MatSnackBar);
   private readonly dialog = inject(MatDialog);
 
@@ -116,6 +123,7 @@ export class CalculatorPageComponent implements OnInit {
   protected readonly creating = signal(false);
   protected readonly templatesLoading = signal(false);
   protected readonly saving = signal(false);
+  protected readonly deleting = signal(false);
   protected readonly dirty = signal(false);
   protected readonly asking = signal(false);
   protected readonly copyingToLine = signal(false);
@@ -282,10 +290,8 @@ export class CalculatorPageComponent implements OnInit {
     });
   }
 
-  protected templateLines(template: CalculatorTemplate): { lineNr: number; text: string }[] {
-    return [...(template.lines ?? [])]
-      .map((line) => ({ lineNr: Number(line.lineNr ?? 0), text: line.text ?? '' }))
-      .sort((a, b) => a.lineNr - b.lineNr);
+  protected templateFormulas(template: CalculatorTemplate): { name: string; text: string }[] {
+    return templateFormulaTexts(template);
   }
 
   protected renameTemplate(template: CalculatorTemplate): void {
@@ -359,6 +365,44 @@ export class CalculatorPageComponent implements OnInit {
     imported.id = this.calc.id;
     this.calc = imported;
     this.touch();
+  }
+
+  protected deleteCalculator(): void {
+    if (this.missing() || this.deleting() || !confirm('Удалить калькулятор пакета?')) {
+      return;
+    }
+    this.deleting.set(true);
+    this.api.deleteCalculator(this.calc.productId, this.calc.versionNo, this.calc.packageNo).subscribe({
+      next: () => this.clearPackageCalculatorLink(),
+      error: (error: unknown) => {
+        this.deleting.set(false);
+        this.snack.open(bffErrorMessage(error, 'Не удалось удалить калькулятор'), 'Закрыть', { duration: 3500 });
+      },
+    });
+  }
+
+  private clearPackageCalculatorLink(): void {
+    const leave = () => {
+      this.deleting.set(false);
+      this.snack.open('Калькулятор удалён', 'Закрыть', { duration: 2000 });
+      void this.router.navigateByUrl(this.productRoute());
+    };
+    const clear = (product: ProductVersion) => {
+      const pkg = product.packages?.find((item) => item.code === this.calc.packageNo);
+      if (product.id == null || !pkg) {
+        leave();
+        return;
+      }
+      const next: ProductPackage = { ...pkg, calculatorId: null };
+      this.api.updateProductPackage(product.id, product.versionNo, pkg.code, next, product.lockVersion).subscribe({
+        next: () => leave(),
+        error: () => leave(),
+      });
+    };
+    this.api.product(Number(this.calc.productId), Number(this.calc.versionNo)).subscribe({
+      next: (product) => clear(normalizeProduct(product)),
+      error: () => leave(),
+    });
   }
 
   protected makeTemplate(): void {
@@ -516,6 +560,48 @@ export class CalculatorPageComponent implements OnInit {
       },
       error: (error: unknown) => this.snack.open(bffErrorMessage(error, 'Не удалось сохранить таблицу'), 'Закрыть', { duration: 3500 }),
     });
+  }
+
+  /** Список тарифных таблиц линии бизнеса. Уже существующий код в калькуляторе не добавляется. */
+  protected importTableFromLine(): void {
+    if (!this.lob) {
+      this.snack.open('У продукта нет линии бизнеса', 'Закрыть', { duration: 3000 });
+      return;
+    }
+    this.api.lob(this.lob).subscribe({
+      next: (line) => {
+        const tables = normalizeLob(line).mpCoefficients.map((item) => this.fromLobCoefficient(item));
+        this.dialog.open(TariffImportDialogComponent, {
+          width: '520px',
+          data: {
+            tables,
+            existingCodes: this.calc.coefficients.map((item) => (item.varCode ?? '').trim()).filter(Boolean),
+          },
+        }).afterClosed().subscribe((selected: TariffTable | undefined) => {
+          if (!selected) {
+            return;
+          }
+          const code = (selected.varCode ?? '').trim();
+          if (!code || this.calc.coefficients.some((item) => (item.varCode ?? '').trim() === code)) {
+            return;
+          }
+          this.calc.coefficients = [...this.calc.coefficients, selected as CalculatorCoefficient];
+          this.touch();
+        });
+      },
+      error: (error: unknown) => this.snack.open(bffErrorMessage(error, 'Не удалось загрузить линию бизнеса'), 'Закрыть', { duration: 3500 }),
+    });
+  }
+
+  private fromLobCoefficient(item: LobCoefficient): CalculatorCoefficient {
+    return {
+      varCode: item.varCode ?? '',
+      varName: item.varName ?? '',
+      altVarCode: item.altVarCode ?? '',
+      altVarValue: item.altVarValue ?? null,
+      errorTextIfNotFound: item.errorTextIfNotFound ?? '',
+      columns: (item.columns ?? []).map((column) => ({ ...column })),
+    };
   }
 
   /** Копирует определение одной таблицы в mpCoefficients линии бизнеса продукта. Сетка остаётся у калькулятора. */

@@ -2,6 +2,7 @@ import { Component, input, output, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { CalculatorTemplate } from '../../core/api/catalog.models';
+import { templateFormulaTexts } from '../../core/api/formula-text';
 import { ActionButtonComponent } from '../../shared/ui/action-button/action-button.component';
 
 @Component({
@@ -30,8 +31,11 @@ import { ActionButtonComponent } from '../../shared/ui/action-button/action-butt
             </header>
             @if (open(item)) {
               <div class="fold__body">
-                @for (line of lines(item); track $index) {
-                  <p class="formula">{{ line.lineNr }}. {{ line.text }}</p>
+                @for (formula of formulas(item); track $index) {
+                  @if (formula.name) {
+                    <div class="formula-name">{{ formula.name }}</div>
+                  }
+                  <pre class="formula">{{ formula.text }}</pre>
                 } @empty { <p class="state">Строк нет</p> }
               </div>
             }
@@ -64,7 +68,8 @@ import { ActionButtonComponent } from '../../shared/ui/action-button/action-butt
       padding-top: var(--pt-space-3);
       border-top: 1px solid var(--pt-color-line);
     }
-    .formula { margin: 0; white-space: pre-wrap; word-break: break-word; }
+    .formula-name { font-weight: var(--pt-weight-semibold); }
+    .formula { margin: 0; white-space: pre-wrap; word-break: break-word; font: inherit; }
     .state { margin: 0; color: var(--pt-color-ink-soft); }
   `,
 })
@@ -91,7 +96,7 @@ export class FormulaTemplatesComponent {
     this.opened.set(next);
   }
 
-  protected lines(item: CalculatorTemplate): { lineNr?: number; text?: string }[] {
-    return [...(item.lines ?? [])].sort((a, b) => (a.lineNr ?? 0) - (b.lineNr ?? 0));
+  protected formulas(item: CalculatorTemplate): { name: string; text: string }[] {
+    return templateFormulaTexts(item);
   }
 }

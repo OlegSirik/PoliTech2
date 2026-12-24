@@ -24,6 +24,12 @@ import { TariffTableDialogComponent } from './tariff-table-dialog.component';
           <button mat-stroked-button class="pt-btn-agent" type="button" matTooltip="AI-агент" aria-label="AI-агент" [class.is-open]="agentOpen()" (click)="agentToggle.emit()">
             <mat-icon>smart_toy</mat-icon>
           </button>
+          @if (showImport()) {
+            <button mat-stroked-button type="button" (click)="importTable.emit()">
+              <mat-icon>file_download</mat-icon>
+              Импорт
+            </button>
+          }
           <button mat-flat-button class="pt-btn-accent" type="button" (click)="addTable()"><mat-icon>add</mat-icon>Добавить</button>
         </div>
       </section>
@@ -171,6 +177,8 @@ export class TariffTablesComponent {
   /** Кнопка «в линию бизнеса» только на калькуляторе. В редакторе линии она не нужна. */
   readonly showCopyToLine = input(false);
   readonly copyingToLine = input(false);
+  /** Импорт таблицы из линии бизнеса. Только на калькуляторе. */
+  readonly showImport = input(false);
   readonly gridCode = input<string | null>(null);
   readonly gridRows = input<CoefficientDataRow[]>([]);
 
@@ -180,6 +188,7 @@ export class TariffTablesComponent {
   readonly saveGrid = output<void>();
   readonly rowsImported = output<CoefficientDataRow[]>();
   readonly copyToLine = output<TariffTable>();
+  readonly importTable = output<void>();
 
   protected open(item: TariffTable): boolean {
     return this.opened().has(item);

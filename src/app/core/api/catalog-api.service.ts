@@ -20,6 +20,8 @@ import {
   RefFileType,
   PolicyForm,
   PolicyVar,
+  ProductCover,
+  ProductPackage,
   ProductSummary,
   ProductVersion,
   RefFileRenderType,
@@ -98,6 +100,63 @@ export class CatalogApiService {
       `admin/products/${id}/versions/${versionNo}`,
       body,
       ifMatchHeader(body.lockVersion),
+    );
+  }
+
+  updateProductPackage(
+    id: number,
+    versionNo: number,
+    packageCode: string,
+    body: ProductPackage,
+    lockVersion?: number | null,
+  ): Observable<ProductVersion> {
+    return this.api.put<ProductVersion>(
+      `admin/products/${id}/versions/${versionNo}/packages/${encodeURIComponent(packageCode)}`,
+      body,
+      ifMatchHeader(lockVersion),
+    );
+  }
+
+  addProductCover(
+    id: number,
+    versionNo: number,
+    packageCode: string,
+    body: ProductCover,
+    lockVersion?: number | null,
+  ): Observable<ProductVersion> {
+    return this.api.post<ProductVersion>(
+      `admin/products/${id}/versions/${versionNo}/packages/${encodeURIComponent(packageCode)}/covers`,
+      body,
+      ifMatchHeader(lockVersion),
+    );
+  }
+
+  updateProductCover(
+    id: number,
+    versionNo: number,
+    packageCode: string,
+    coverCode: string,
+    body: ProductCover,
+    lockVersion?: number | null,
+  ): Observable<ProductVersion> {
+    return this.api.put<ProductVersion>(
+      `admin/products/${id}/versions/${versionNo}/packages/${encodeURIComponent(packageCode)}/covers/${encodeURIComponent(coverCode)}`,
+      body,
+      ifMatchHeader(lockVersion),
+    );
+  }
+
+  deleteProductCover(
+    id: number,
+    versionNo: number,
+    packageCode: string,
+    coverCode: string,
+    lockVersion?: number | null,
+  ): Observable<ProductVersion> {
+    return this.api.delete<ProductVersion>(
+      `admin/products/${id}/versions/${versionNo}/packages/${encodeURIComponent(packageCode)}/covers/${encodeURIComponent(coverCode)}`,
+      undefined,
+      ifMatchHeader(lockVersion),
     );
   }
 
@@ -218,6 +277,12 @@ export class CatalogApiService {
     return this.api.put(
       `admin/calculators/products/${calculator.productId}/versions/${calculator.versionNo}/packages/${encodeURIComponent(calculator.packageNo)}`,
       calculator,
+    );
+  }
+
+  deleteCalculator(productId: string | number, versionNo: string | number, packageNo: string): Observable<void> {
+    return this.api.delete<void>(
+      `admin/calculators/products/${productId}/versions/${versionNo}/packages/${encodeURIComponent(packageNo)}`,
     );
   }
 

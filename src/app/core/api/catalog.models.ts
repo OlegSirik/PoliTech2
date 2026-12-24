@@ -409,6 +409,8 @@ export interface CalculatorTemplate {
   calculatorId?: number;
   calculatorName?: string;
   lines?: { lineNr?: number; text?: string }[];
+  /** Полный калькулятор шаблона. Строки формул приходят здесь, поле lines пустое. */
+  calculator?: Pick<CalculatorDocument, 'vars' | 'formulas' | 'coefficients'> | null;
 }
 
 export function emptyLob(): LobDocument {

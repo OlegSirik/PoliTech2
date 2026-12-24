@@ -317,6 +317,10 @@ export class ProductVersionPageComponent implements OnInit {
   }
 
   protected editCover(pkg: ProductPackage, item: ProductCover | null): void {
+    if (this.dirty()) {
+      this.snack.open('Сначала сохраните изменения продукта', 'Закрыть', { duration: 2500 });
+      return;
+    }
     this.dialog.open(FieldsDialogComponent, {
       width: '520px',
       data: {
@@ -346,7 +350,7 @@ export class ProductVersionPageComponent implements OnInit {
         return;
       }
       const next: ProductCover = {
-        code: String(result['code'] ?? '').trim(),
+        code: String(result['code'] ?? item?.code ?? '').trim(),
         waitingPeriod: String(result['waitingPeriod'] ?? ''),
         coverageTerm: String(result['coverageTerm'] ?? ''),
         isMandatory: !!result['isMandatory'],
@@ -360,17 +364,60 @@ export class ProductVersionPageComponent implements OnInit {
         return;
       }
       if (!item) {
-        pkg.covers = [...pkg.covers, next];
-      } else {
-        Object.assign(item, next);
+        this.persistNewCover(pkg, next);
+        return;
       }
-      this.touch();
+      this.persistCover(pkg, item, next);
+    });
+  }
+
+  /** Новое покрытие уходит POST. Ответ — полный продукт, им заменяется контекст страницы. */
+  private persistNewCover(pkg: ProductPackage, next: ProductCover): void {
+    if (!this.canPersistCover()) {
+      return;
+    }
+    this.api.addProductCover(this.product.id!, this.product.versionNo, pkg.code, next, this.product.lockVersion).subscribe({
+      next: (saved) => this.applySavedProduct(saved, 'Покрытие добавлено'),
+      error: (error: unknown) => this.fail(error, 'Не удалось добавить покрытие'),
+    });
+  }
+
+  /** Правка покрытия уходит на сервер. Ответ — полный продукт, им заменяется контекст страницы. */
+  private persistCover(pkg: ProductPackage, item: ProductCover, next: ProductCover): void {
+    if (!this.canPersistCover()) {
+      return;
+    }
+    this.api.updateProductCover(this.product.id!, this.product.versionNo, pkg.code, item.code, next, this.product.lockVersion).subscribe({
+      next: (saved) => this.applySavedProduct(saved, 'Покрытие сохранено'),
+      error: (error: unknown) => this.fail(error, 'Не удалось сохранить покрытие'),
     });
   }
 
   protected deleteCover(pkg: ProductPackage, item: ProductCover): void {
-    pkg.covers = pkg.covers.filter((row) => row !== item);
-    this.touch();
+    if (!this.canPersistCover() || !confirm('Удалить покрытие?')) {
+      return;
+    }
+    this.api.deleteProductCover(this.product.id!, this.product.versionNo, pkg.code, item.code, this.product.lockVersion).subscribe({
+      next: (saved) => this.applySavedProduct(saved, 'Покрытие удалено'),
+      error: (error: unknown) => this.fail(error, 'Не удалось удалить покрытие'),
+    });
+  }
+
+  private canPersistCover(): boolean {
+    if (this.locked || this.product.id == null) {
+      return false;
+    }
+    if (this.dirty()) {
+      this.snack.open('Сначала сохраните изменения продукта', 'Закрыть', { duration: 2500 });
+      return false;
+    }
+    return true;
+  }
+
+  private applySavedProduct(saved: ProductVersion, message: string): void {
+    this.product = normalizeProduct(saved);
+    this.dirty.set(false);
+    this.snack.open(message, 'Закрыть', { duration: 2000 });
   }
 
   protected addDeductible(cover: ProductCover): void {

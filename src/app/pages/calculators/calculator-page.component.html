@@ -16,6 +16,9 @@
   <button ptHeaderActions mat-icon-button type="button" matTooltip="Шаблон" aria-label="Шаблон" [hidden]="missing()" (click)="makeTemplate()">
     <mat-icon>content_copy</mat-icon>
   </button>
+  <button ptHeaderActions mat-icon-button class="danger" type="button" matTooltip="Удалить" aria-label="Удалить" [hidden]="missing()" [disabled]="deleting()" (click)="deleteCalculator()">
+    <mat-icon>delete</mat-icon>
+  </button>
   <button ptHeaderActions mat-flat-button color="primary" type="button" [hidden]="missing()" [disabled]="saving()" (click)="save()">
     {{ saving() ? 'Сохранение…' : 'Сохранить' }}
   </button>
@@ -50,8 +53,11 @@
             </button>
           </header>
           <div class="template-card__lines">
-            @for (line of templateLines(item); track $index) {
-              <p>{{ line.lineNr }}. {{ line.text }}</p>
+            @for (formula of templateFormulas(item); track $index) {
+              @if (formula.name) {
+                <p class="template-card__formula">{{ formula.name }}</p>
+              }
+              <pre>{{ formula.text }}</pre>
             }
           </div>
           <div class="template-card__actions">
@@ -142,6 +148,7 @@
           [calculatorId]="calc.id ?? 0"
           [agentOpen]="tablesAgentOpen()"
           [showCopyToLine]="true"
+          [showImport]="true"
           [copyingToLine]="copyingToLine()"
           [gridCode]="coefficient()?.varCode ?? null"
           [gridRows]="dataRows"
@@ -150,7 +157,8 @@
           (agentToggle)="tablesAgentOpen.set(!tablesAgentOpen())"
           (saveGrid)="saveData()"
           (rowsImported)="replaceData($event)"
-          (copyToLine)="copyTableToLine($event)" />
+          (copyToLine)="copyTableToLine($event)"
+          (importTable)="importTableFromLine()" />
       </div>
     </mat-tab>
     <mat-tab label="Контекст расчета">
